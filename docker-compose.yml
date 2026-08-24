@@ -1,0 +1,48 @@
+version: "3.9"
+
+# Development-only PostgreSQL + pgvector for CodeSemanticIndexer.
+# Start:  docker compose up -d
+# Stop:   docker compose down          (add -v to also drop the data volume)
+#
+# Matches the default appsettings.json:
+#   Host=localhost;Port=5432;Database=code_rag;Username=postgres;Password=postgres
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: code-semantic-indexer-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: code_rag
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - code-semantic-indexer-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d code_rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional: a local OpenAI-compatible embedding server, for exercising the
+  # OpenAICompatible provider without any cloud dependency. Disabled by default -
+  # start it explicitly with: docker compose --profile embeddings up -d
+  #
+  # Any image that serves POST /v1/embeddings in the OpenAI wire format works here;
+  # Text Embeddings Inference (https://github.com/huggingface/text-embeddings-inference)
+  # is one option for BAAI/bge-m3 and similar models. Swap the image/command/GPU
+  # requirements for your hardware and model of choice.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-latest
+    container_name: code-semantic-indexer-embeddings
+    profiles: ["embeddings"]
+    command: ["--model-id", "BAAI/bge-m3"]
+    ports:
+      - "8080:80"
+    volumes:
+      - code-semantic-indexer-embeddings-cache:/data
+
+volumes:
+  code-semantic-indexer-pgdata:
+  code-semantic-indexer-embeddings-cache:

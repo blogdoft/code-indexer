@@ -1,0 +1,420 @@
+# CodeSemanticIndexer
+
+A production CLI that indexes `semantic-ir.jsonl` documents - produced by a separate static-analysis
+tool - into PostgreSQL + [pgvector](https://github.com/pgvector/pgvector).
+
+```text
+semantic-ir.jsonl
+        |
+        v
+CodeSemanticIndexer
+        |
+        +-- reads each JSONL document (streaming, never buffers the whole file)
+        +-- takes embeddingText
+        +-- generates an embedding
+        +-- preserves the rest of the document as metadata
+        +-- upserts into PostgreSQL
+        v
+PostgreSQL + pgvector
+```
+
+**This application does not:** parse or analyze C# source, use Roslyn, answer questions, do RAG,
+call chat/completion LLMs, synthesize or rewrite `embeddingText`, or interpret the Semantic IR
+schema beyond what it needs to route/store it. Its only job is embedding generation + persistence.
+
+## Contents
+
+- [Build](#build)
+- [Tests](#tests)
+- [Configuration](#configuration)
+- [Running with OpenAI](#running-with-openai)
+- [Running with an OpenAI-compatible endpoint](#running-with-an-openai-compatible-endpoint)
+- [Running the Local provider](#running-the-local-provider)
+- [PostgreSQL / pgvector](#postgresql--pgvector)
+- [Architecture](#architecture)
+- [Change detection](#change-detection)
+- [Exit codes](#exit-codes)
+- [Docker Compose (development)](#docker-compose-development)
+- [Future RAG API](#future-rag-api)
+
+## Build
+
+```bash
+dotnet restore
+dotnet build
+```
+
+## Tests
+
+Unit tests (no external dependencies - safe to run anywhere, anytime):
+
+```bash
+dotnet test --filter "Category!=Integration"
+```
+
+Integration tests (spin up a real PostgreSQL + pgvector container via
+[Testcontainers](https://dotnet.testcontainers.org/) - require a working Docker daemon and network
+access to pull `pgvector/pgvector:pg16` on first run):
+
+```bash
+dotnet test --filter "Category=Integration"
+```
+
+Run everything:
+
+```bash
+dotnet test
+```
+
+## Configuration
+
+Standard .NET configuration: `appsettings.json` -> `appsettings.{Environment}.json` (optional,
+select with `--environment`/`-e`, or `DOTNET_ENVIRONMENT`) -> environment variables (highest
+precedence, `Section__Key` syntax, e.g. `Embeddings__ApiKey`).
+
+```jsonc
+{
+  "ConnectionStrings": {
+    "Database": "Host=localhost;Port=5432;Database=code_rag;Username=postgres;Password=postgres"
+  },
+  "Embeddings": {
+    "Provider": "OpenAICompatible",   // OpenAI | OpenAICompatible | Local
+    "Model": "BAAI/bge-m3",
+    "BaseUrl": "http://localhost:8080/v1",
+    "ApiKey": null,                   // OpenAI: falls back to OPENAI_API_KEY
+    "LocalModelPath": null,           // Local provider only
+    "Dimensions": 1024,               // recommended: fixes the embedding_model id up front
+    "Normalize": true,
+    "BatchSize": 32,                  // texts per embedding API/inference call
+    "TimeoutSeconds": 60,
+    "MaxRetries": 3
+  },
+  "Indexing": {
+    "BatchSize": 32,                  // documents read + upserted per DB transaction
+    "SkipEmptyEmbeddingText": true,
+    "SkipUnchanged": true,
+    "ContinueOnError": false,
+    "StripEmbeddingTextFromMetadata": true
+  }
+}
+```
+
+Never commit real secrets. `appsettings.json` in this repo ships with local-dev-only values (a
+local `OpenAICompatible` endpoint, a `postgres`/`postgres` dev database). `appsettings.Example.json`
+shows the OpenAI provider shape - copy what you need, it is not loaded automatically.
+
+### CLI
+
+```text
+CodeSemanticIndexer <input.jsonl> [--verbose] [--environment NAME]
+CodeSemanticIndexer --help
+```
+
+```bash
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --verbose
+```
+
+## Running with OpenAI
+
+```bash
+export OPENAI_API_KEY="sk-..."
+```
+
+```json
+{
+  "Embeddings": { "Provider": "OpenAI", "Model": "text-embedding-3-small", "Dimensions": 1536 }
+}
+```
+
+```bash
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
+```
+
+Only `POST /v1/embeddings` is ever called - never chat/completion - and only `embeddingText` is
+sent, never the full JSON document.
+
+## Running with an OpenAI-compatible endpoint
+
+Any server implementing `POST {BaseUrl}/embeddings` in the OpenAI wire format works: Text
+Embeddings Inference, vLLM, Infinity, LM Studio, llama.cpp server, etc. `localhost` is not assumed
+to mean any particular product.
+
+```json
+{
+  "Embeddings": {
+    "Provider": "OpenAICompatible",
+    "BaseUrl": "http://localhost:8080/v1",
+    "Model": "BAAI/bge-m3",
+    "Dimensions": 1024
+  }
+}
+```
+
+`ApiKey` is optional for this provider (many local deployments don't authenticate).
+
+### Example: Ollama + bge-m3
+
+[Ollama](https://ollama.com/) exposes an OpenAI-compatible `POST /v1/embeddings` route, so it works
+with the `OpenAICompatible` provider - no separate integration needed. Pull the model once, then
+point the indexer at Ollama's API:
+
+```bash
+ollama pull bge-m3
+```
+
+```json
+{
+  "Embeddings": {
+    "Provider": "OpenAICompatible",
+    "BaseUrl": "http://localhost:11434/v1",
+    "Model": "bge-m3",
+    "Dimensions": 1024,
+    "Normalize": true
+  }
+}
+```
+
+```bash
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
+```
+
+`ApiKey` can stay `null` - Ollama's OpenAI-compatible endpoint doesn't require authentication by
+default. This is also the recommended way to run BGE-M3 locally: Ollama runs the real BGE-M3
+pipeline (SentencePiece tokenizer, dense pooling) server-side, which is exactly what the `Local`
+provider in this CLI cannot do in-process - see [Running the Local provider](#running-the-local-provider)
+for why.
+
+## Running the Local provider
+
+The `Local` provider runs a model **in-process**, fully offline, via
+[ONNX Runtime](https://onnxruntime.ai/) + `Microsoft.ML.Tokenizers`.
+
+**Supported:** single-vector, dense-output **BERT-family** encoders exported to ONNX with a
+WordPiece tokenizer - e.g. `sentence-transformers/all-MiniLM-L6-v2`, `BAAI/bge-small-en-v1.5`,
+`BAAI/bge-base-en-v1.5`, `intfloat/e5-base-v2`. Mean pooling over the attention mask, then optional
+L2 normalization, produces the final vector - the standard sentence-embedding recipe for this model
+family.
+
+**Not supported: `BAAI/bge-m3`.** BGE-M3 uses an XLM-RoBERTa backbone with a **SentencePiece**
+tokenizer (not WordPiece) and produces dense + sparse + multi-vector (ColBERT-style) outputs
+simultaneously. `Microsoft.ML.Tokenizers.BertTokenizer` cannot tokenize its vocabulary, and there is
+no first-party .NET SentencePiece tokenizer that matches it either - faking this by pooling the raw
+ONNX export's last hidden state would silently produce a vector that does **not** match the output
+of the official BGE-M3 pipeline, which is worse than not supporting it at all. **To run BGE-M3
+locally, host it behind an OpenAI-compatible embeddings server** (Text Embeddings Inference,
+Infinity, ...) and use the `OpenAICompatible` provider instead (see above, and the optional
+`embeddings` profile in `docker-compose.yml`).
+
+Configuration:
+
+```json
+{
+  "Embeddings": {
+    "Provider": "Local",
+    "Model": "all-MiniLM-L6-v2",
+    "LocalModelPath": "./models/all-MiniLM-L6-v2",
+    "Dimensions": 384,
+    "Normalize": true
+  }
+}
+```
+
+`LocalModelPath` must be a directory containing:
+
+- `model.onnx` - a BERT-family ONNX export exposing `input_ids` and `attention_mask` inputs
+  (`token_type_ids` is used when the model exposes it) and a `last_hidden_state` (or first) output.
+- `vocab.txt` - the model's WordPiece vocabulary.
+
+Export such a model with 🤗 Optimum, e.g.:
+
+```bash
+pip install optimum[exporters]
+optimum-cli export onnx --model sentence-transformers/all-MiniLM-L6-v2 ./models/all-MiniLM-L6-v2
+# vocab.txt ships in the model repo alongside tokenizer.json - copy it next to model.onnx
+```
+
+Runtime notes: CPU-only in this build (no CUDA/DirectML execution provider wired up); inference is
+synchronous native code executed inline, so very large batches block the calling thread for the
+duration of the call - keep `Embeddings:BatchSize` modest (the default 32 is a reasonable start) for
+interactive use. `Dimensions`, if set, is validated against the model's actual hidden size on the
+first embedding generated and mismatches always fail loudly (see [Validation](#exit-codes)).
+
+## PostgreSQL / pgvector
+
+Requires the [`vector`](https://github.com/pgvector/pgvector) extension, **version 0.7.0+** (needed
+for an unconstrained `vector` column - see below). The connection string comes exclusively from
+`ConnectionStrings:Database` (`configuration.GetConnectionString("Database")`) - never hardcoded.
+
+Schema is applied automatically on every run via versioned SQL files in
+`src/CodeSemanticIndexer/Migrations/Sql/`, tracked in a `schema_migrations` table - no manual setup
+required beyond having a reachable, empty PostgreSQL database.
+
+```sql
+-- embedding_models: one row per (provider, model, dimensions) combination ever indexed with.
+-- code_documents.embedding_model is a foreign key into it - this is what stops vectors from two
+-- different embedding spaces from ever being compared against each other.
+CREATE TABLE embedding_models (
+    id text PRIMARY KEY, provider text, model text, dimensions integer, normalized boolean,
+    configuration jsonb, created_at timestamptz
+);
+
+CREATE TABLE code_documents (
+    id text, embedding_model text REFERENCES embedding_models (id),
+    schema_version text, kind text, language text, project text,
+    namespace text, type_name text, member text,
+    source_file text, source_hash text, analyzed_at timestamptz,
+    embedding_text text, embedding_text_hash text,
+    embedding vector,                 -- unconstrained: see "Why an unconstrained vector column"
+    embedding_provider text, embedding_dimensions integer,
+    metadata jsonb, indexed_at timestamptz,
+    PRIMARY KEY (id, embedding_model)
+);
+```
+
+### Why an unconstrained `vector` column
+
+Different providers/models produce different dimensionalities, and this table intentionally
+supports more than one embedding model at a time (e.g. while migrating from one model to another).
+A fixed `vector(N)` column would make that impossible. `code_documents.embedding_model` (backed by
+`embedding_models`) is the mechanism that keeps vectors from different spaces from ever being
+compared - **never mix vectors from two different models/providers/dimensions.**
+
+### pgvector indexing strategy
+
+Because the table can hold multiple dimensionalities at once, **no ANN index (HNSW/IVFFlat) is
+created automatically** - pgvector's ANN indexes require one fixed dimensionality, and building one
+against a genuinely multi-model table would be either wrong or would silently exclude rows. Once a
+deployment has settled on one `embedding_model` for querying, create a partial index scoped to it.
+
+`embedding` itself has no declared dimension (it's an unconstrained `vector` column - see above), and
+pgvector's HNSW/IVFFlat indexes need one at index-build time, so a plain
+`USING hnsw (embedding vector_cosine_ops)` fails with `ERROR: column does not have dimensions`. Fix
+this by indexing an **expression** that casts to the fixed size of the one model you're indexing,
+instead of the bare column:
+
+```sql
+CREATE INDEX ix_code_documents_embedding_hnsw
+    ON code_documents USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
+    WHERE embedding_model = '<embedding_model id, e.g. openaicompatible:bge-m3:1024d>';
+```
+
+Replace `1024` with that `embedding_model`'s actual `dimensions` (see the `embedding_models` table).
+Because this is an *expression* index, a query only uses it when its `ORDER BY`/`WHERE` reference the
+identical expression - `embedding::vector(1024) <=> '[...]'::vector(1024)`, not the bare `embedding`
+column - alongside the same `embedding_model` filter used above.
+
+Cosine distance (`vector_cosine_ops` / the `<=>` operator) is used throughout, matching how most
+current embedding models are meant to be compared; adjust only if a specific model's documentation
+recommends otherwise.
+
+### Diagnostic query
+
+This CLI does not implement retrieval - that's the future RAG API's job - but the same query it
+will run can be used to sanity-check that an index looks right after indexing:
+
+```sql
+SELECT id, embedding_text, metadata,
+       1 - (embedding <=> '[...]'::vector) AS similarity
+FROM code_documents
+WHERE embedding_model = '<embedding_model id>'
+ORDER BY embedding <=> '[...]'::vector
+LIMIT 10;
+```
+
+This scans without needing an index. If you created the expression index above, use its exact
+expression (`embedding::vector(1024) <=> '[...]'::vector(1024)`) in both the `SELECT` and
+`ORDER BY` instead, so the planner actually picks it up.
+
+## Architecture
+
+```text
+semantic-ir.jsonl
+        v
+JsonlSemanticDocumentReader   (Input/)      streaming IAsyncEnumerable<...>, one line at a time
+        v
+SemanticIndexer               (Indexing/)   batches, change detection, orchestration only
+        v
+IEmbeddingGenerator            (Embeddings/) OpenAI | OpenAICompatible | Local, behind one interface
+        v
+ICodeDocumentRepository        (Persistence/) Npgsql + pgvector, no ORM, batched upserts
+```
+
+Responsibilities are kept separate on purpose:
+
+- `Cli/` - argument parsing only.
+- `Configuration/` - strongly-typed, validated options (`EmbeddingOptions`, `IndexingOptions`).
+- `Input/` - JSONL streaming + minimal document envelope (`SemanticDocument`). Tolerant of schema
+  evolution: only `id`/`kind`/`project` are hard-required; everything else, including document
+  kinds not yet invented, rides along in `RawDocument` (the original parsed JSON) rather than being
+  hand-modeled field by field.
+- `Embeddings/` - `IEmbeddingGenerator` is the only thing the rest of the app depends on. HTTP
+  retry/backoff/dimension-validation logic lives once, in `Embeddings/Http/OpenAiStyleEmbeddingGenerator`,
+  shared by the OpenAI and OpenAI-compatible providers; nothing outside `Embeddings/` talks HTTP.
+- `Persistence/` - all SQL lives here. No ORM; `Npgsql` + `NpgsqlBatch` directly.
+- `Migrations/` - plain, versioned `.sql` files + a small runner that tracks what's applied.
+- `Indexing/` - `SemanticIndexer` is pure orchestration: it sequences the pieces above and applies
+  the skip-empty / skip-unchanged / batch-size policies; it contains no I/O logic of its own.
+- `Program.cs` - composition root + CLI/console glue only (wiring, the run header/summary, exit-code
+  mapping). No business logic.
+
+## Change detection
+
+Each document's `embeddingText` is hashed (SHA-256, hex) into `embedding_text_hash`. Before
+generating an embedding for a document, the indexer checks whether a row already exists for
+`(id, embedding_model)` with the same hash; if so, the document is skipped entirely - no embedding
+call, no database write. This is what makes re-running the same (or a mostly-unchanged)
+`semantic-ir.jsonl` file cheap and idempotent (`Indexing:SkipUnchanged`, default `true`).
+
+`embedding_model` only becomes known immediately if `Embeddings:Dimensions` is configured - setting
+it (as all the examples above do) is recommended, since it lets change detection kick in from the
+very first batch. If left `null`, the first batch's documents are always embedded (to observe the
+model's actual dimensionality), and every batch after that benefits from change detection.
+
+Dimension mismatches are never silently handled: if a provider/model ever returns a different
+dimensionality than expected, the run fails immediately with a clear error - vectors are never
+truncated, padded, or coerced.
+
+## Exit codes
+
+| Code | Meaning |
+|-----:|---------|
+| 0 | Success |
+| 1 | Completed, but with one or more document-level failures (`ContinueOnError: true`) - or an unhandled error |
+| 2 | Invalid command line |
+| 3 | Input file not found |
+| 4 | Invalid input file (bad JSON / missing required fields), and `ContinueOnError: false` |
+| 5 | Configuration error |
+| 6 | Embedding provider error (unreachable, rejected the request, retries exhausted) |
+| 7 | Embedding dimension mismatch |
+| 8 | PostgreSQL/pgvector unavailable or a write failed |
+| 130 | Cancelled (Ctrl+C) |
+
+## Docker Compose (development)
+
+```bash
+docker compose up -d          # PostgreSQL + pgvector on localhost:5432
+docker compose down           # add -v to also drop the data volume
+```
+
+An optional local embeddings server (Text Embeddings Inference, CPU image) is available behind a
+profile, for exercising the `OpenAICompatible` provider without any cloud dependency:
+
+```bash
+docker compose --profile embeddings up -d   # serves BAAI/bge-m3 on localhost:8080
+```
+
+## Future RAG API
+
+**This application does not implement retrieval or RAG.** It only gets documents into pgvector. A
+future, separate RAG API is expected to:
+
+```text
+question -> same embedding model (provider + model + dimensions + normalization) ->
+query embedding -> pgvector similarity search (WHERE embedding_model = '...') ->
+matching semantic documents (embedding_text + metadata) -> LLM
+```
+
+The `embedding_models` table plus the `embedding_model` foreign key on every row are exactly what
+let that future API guarantee it's comparing apples to apples - by construction, this indexer never
+lets vectors from two different providers/models/dimensions end up in the same comparison.
