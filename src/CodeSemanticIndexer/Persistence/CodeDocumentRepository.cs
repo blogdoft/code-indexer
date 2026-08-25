@@ -61,7 +61,7 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
 
     private const string GetExistingHashesSql =
         """
-        SELECT document_id, embedding_text_hash
+        SELECT document_id, embedding_text_hash, source_hash
         FROM code_documents
         WHERE embedding_model_id = @EmbeddingModelId AND document_id = ANY(@DocumentIds);
         """;
@@ -124,25 +124,25 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             WHERE embedding_model_id = {embeddingModelId};
         """;
 
-    public async Task<IReadOnlyDictionary<string, string>> GetExistingEmbeddingTextHashesAsync(
+    public async Task<IReadOnlyDictionary<string, ExistingDocumentHash>> GetExistingDocumentHashesAsync(
         IReadOnlyCollection<string> documentIds,
         long embeddingModelId,
         CancellationToken cancellationToken = default)
     {
         if (documentIds.Count == 0)
         {
-            return new Dictionary<string, string>();
+            return new Dictionary<string, ExistingDocumentHash>();
         }
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        var rows = await ExecuteAsync(() => connection.QueryAsync<(string DocumentId, string EmbeddingTextHash)>(
+        var rows = await ExecuteAsync(() => connection.QueryAsync<(string DocumentId, string EmbeddingTextHash, string? SourceHash)>(
             new CommandDefinition(
                 GetExistingHashesSql,
                 new { EmbeddingModelId = embeddingModelId, DocumentIds = documentIds.ToArray() },
                 cancellationToken: cancellationToken))).ConfigureAwait(false);
 
-        return rows.ToDictionary(row => row.DocumentId, row => row.EmbeddingTextHash);
+        return rows.ToDictionary(row => row.DocumentId, row => new ExistingDocumentHash(row.EmbeddingTextHash, row.SourceHash));
     }
 
     public async Task UpsertBatchAsync(

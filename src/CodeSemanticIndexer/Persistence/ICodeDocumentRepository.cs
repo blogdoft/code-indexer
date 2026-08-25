@@ -19,11 +19,12 @@ public interface ICodeDocumentRepository
     Task<long> EnsureEmbeddingModelAsync(EmbeddingModelInfo model, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Looks up the stored embedding_text_hash for each of the given document ids under the given
-    /// embedding model, so the caller can skip re-embedding unchanged documents. Ids not yet
-    /// present in the database are simply absent from the result.
+    /// Looks up the stored change-detection hashes (<see cref="ExistingDocumentHash"/>) for each of
+    /// the given document ids under the given embedding model, so the caller can skip re-embedding
+    /// and re-writing unchanged documents. Ids not yet present in the database are simply absent
+    /// from the result.
     /// </summary>
-    Task<IReadOnlyDictionary<string, string>> GetExistingEmbeddingTextHashesAsync(
+    Task<IReadOnlyDictionary<string, ExistingDocumentHash>> GetExistingDocumentHashesAsync(
         IReadOnlyCollection<string> documentIds,
         long embeddingModelId,
         CancellationToken cancellationToken = default);

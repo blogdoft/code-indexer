@@ -212,13 +212,13 @@ public sealed class SemanticIndexer
         }
 
         var existing = await _repository
-            .GetExistingEmbeddingTextHashesAsync(candidates.Select(d => d.Id).ToArray(), embeddingModelId.Value, cancellationToken)
+            .GetExistingDocumentHashesAsync(candidates.Select(d => d.Id).ToArray(), embeddingModelId.Value, cancellationToken)
             .ConfigureAwait(false);
 
         var mustEmbed = new List<SemanticDocument>(candidates.Count);
         foreach (var doc in candidates)
         {
-            if (existing.TryGetValue(doc.Id, out var existingHash) && existingHash == hashes[doc.Id])
+            if (existing.TryGetValue(doc.Id, out var existingHash) && IsUnchanged(doc, hashes[doc.Id], existingHash))
             {
                 result.DocumentsUnchanged++;
                 continue;
@@ -229,6 +229,18 @@ public sealed class SemanticIndexer
 
         return mustEmbed;
     }
+
+    /// <summary>
+    /// A document is unchanged if its source file's hash still matches what's stored - the
+    /// cheapest, most direct signal, and the one that lets an unrelated comment/formatting edit
+    /// elsewhere in the same file be distinguished from an edit that actually touches this document.
+    /// Falls back to comparing embeddingText hashes when either side has no source hash (documents
+    /// from an analyzer that doesn't report one, or rows written before this column was populated).
+    /// </summary>
+    private static bool IsUnchanged(SemanticDocument doc, string computedEmbeddingTextHash, ExistingDocumentHash existing) =>
+        doc.SourceHash is not null && existing.SourceHash is not null
+            ? existing.SourceHash == doc.SourceHash
+            : existing.EmbeddingTextHash == computedEmbeddingTextHash;
 
     private async Task<long> EnsureModelRegisteredAsync(
         long? embeddingModelId, int observedDimensions, IndexingResult result, CancellationToken cancellationToken)

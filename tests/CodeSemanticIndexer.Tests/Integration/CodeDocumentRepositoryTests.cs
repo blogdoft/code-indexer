@@ -249,10 +249,11 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
         var modelId = await _repository.EnsureEmbeddingModelAsync(new EmbeddingModelInfo("Fake", "test-model", 4, true));
         await _repository.UpsertBatchAsync([SampleRecord("T:X", modelId, [1f, 0f, 0f, 0f])]);
 
-        var hashes = await _repository.GetExistingEmbeddingTextHashesAsync(["T:X", "T:Unknown"], modelId);
+        var hashes = await _repository.GetExistingDocumentHashesAsync(["T:X", "T:Unknown"], modelId);
 
         hashes.ContainsKey("T:X").ShouldBeTrue();
         hashes.ContainsKey("T:Unknown").ShouldBeFalse();
-        hashes["T:X"].ShouldBe(EmbeddingTextHasher.Hash("hello world"));
+        hashes["T:X"].EmbeddingTextHash.ShouldBe(EmbeddingTextHasher.Hash("hello world"));
+        hashes["T:X"].SourceHash.ShouldBe("abc123");
     }
 }

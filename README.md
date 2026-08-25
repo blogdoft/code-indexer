@@ -424,11 +424,23 @@ Responsibilities inside the main `CodeSemanticIndexer` project are kept separate
 
 ## Change detection
 
-Each document's `embeddingText` is hashed (SHA-256, hex) into `embedding_text_hash`. Before
-generating an embedding for a document, the indexer checks whether a row already exists for
-`(document_id, embedding_model_id)` with the same hash; if so, the document is skipped entirely -
-no embedding call, no database write. This is what makes re-running the same (or a mostly-unchanged)
+Before generating an embedding for a document, the indexer checks whether a row already exists for
+`(document_id, embedding_model_id)` that is unchanged; if so, the document is skipped entirely - no
+embedding call, no database write. This is what makes re-running the same (or a mostly-unchanged)
 `semantic-ir.jsonl` file cheap and idempotent (`Indexing:SkipUnchanged`, default `true`).
+
+"Unchanged" is decided two ways, in order:
+
+1. **`source_hash`** - the upstream static-analysis tool's hash of the source file a document was
+   extracted from (`code_documents.source_hash`). When both the incoming document and the stored row
+   have one, this is the only signal compared: matching source hashes mean the document is skipped,
+   differing ones mean it is re-embedded, regardless of what `embedding_text_hash` says. It's the
+   cheaper and more direct check, and lets an edit elsewhere in the same file (which changes the
+   file's hash) be distinguished from an edit to this specific document once compared alongside
+   `embeddingText`.
+2. **`embedding_text_hash`** - SHA-256 (hex) of `embeddingText`, stored on every row. Used as the
+   fallback whenever either side has no source hash: documents from an analyzer that doesn't report
+   one, or rows written before `source_hash` was populated.
 
 `embedding_model_id` only becomes known immediately if `Embeddings:Dimensions` is configured -
 setting it (as all the examples above do) is recommended, since it lets change detection kick in

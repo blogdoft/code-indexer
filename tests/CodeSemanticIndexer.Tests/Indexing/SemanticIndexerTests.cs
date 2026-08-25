@@ -21,8 +21,8 @@ public class SemanticIndexerTests
     public SemanticIndexerTests()
     {
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, string>());
+            .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExistingDocumentHash>());
     }
 
     private const long TestProjectId = 1;
@@ -92,8 +92,11 @@ public class SemanticIndexerTests
         using var file = new TempFile(SampleDocuments.TypeDocument);
         var existingHash = EmbeddingTextHasher.Hash("Entity kind: type.\n\nType: MyApp.Services.OrderService");
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, string> { ["T:MyApp.Services.OrderService"] = existingHash });
+            .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExistingDocumentHash>
+            {
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(existingHash, SourceHash: null),
+            });
 
         var result = await CreateIndexer().RunAsync(file.Path);
 
@@ -108,8 +111,49 @@ public class SemanticIndexerTests
     {
         using var file = new TempFile(SampleDocuments.TypeDocument);
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, string> { ["T:MyApp.Services.OrderService"] = "stale-hash" });
+            .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExistingDocumentHash>
+            {
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", SourceHash: null),
+            });
+
+        var result = await CreateIndexer().RunAsync(file.Path);
+
+        result.DocumentsUnchanged.ShouldBe(0);
+        result.EmbeddingsGenerated.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Should_SkipUnchangedDocument_When_StoredSourceHashMatchesEvenIfTextHashDiffers()
+    {
+        // SampleDocuments.TypeDocument's sourceHash is "abc123". A stale/mismatched
+        // embedding_text_hash is stored alongside it to prove source hash wins the comparison.
+        using var file = new TempFile(SampleDocuments.TypeDocument);
+        _repository
+            .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExistingDocumentHash>
+            {
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", SourceHash: "abc123"),
+            });
+
+        var result = await CreateIndexer().RunAsync(file.Path);
+
+        result.DocumentsUnchanged.ShouldBe(1);
+        result.EmbeddingsGenerated.ShouldBe(0);
+        await _repository.DidNotReceive().UpsertBatchAsync(Arg.Any<IReadOnlyCollection<CodeDocumentRecord>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ReEmbedDocument_When_StoredSourceHashDiffersFromDocumentSourceHash()
+    {
+        using var file = new TempFile(SampleDocuments.TypeDocument);
+        var matchingTextHash = EmbeddingTextHasher.Hash("Entity kind: type.\n\nType: MyApp.Services.OrderService");
+        _repository
+            .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExistingDocumentHash>
+            {
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(matchingTextHash, SourceHash: "old-source-hash"),
+            });
 
         var result = await CreateIndexer().RunAsync(file.Path);
 
@@ -125,7 +169,7 @@ public class SemanticIndexerTests
 
         await CreateIndexer(options).RunAsync(file.Path);
 
-        await _repository.DidNotReceive().GetExistingEmbeddingTextHashesAsync(
+        await _repository.DidNotReceive().GetExistingDocumentHashesAsync(
             Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
