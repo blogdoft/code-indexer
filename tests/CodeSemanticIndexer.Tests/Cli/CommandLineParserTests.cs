@@ -13,8 +13,63 @@ public class CommandLineParserTests
         result.Error.ShouldBeNull();
         result.ShowHelp.ShouldBeFalse();
         result.Options.ShouldNotBeNull();
-        result.Options!.InputFile.ShouldBe("./semantic-ir.jsonl");
+        result.Options!.Command.ShouldBe(CliCommand.Index);
+        result.Options.InputFile.ShouldBe("./semantic-ir.jsonl");
         result.Options.Verbose.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("--project")]
+    [InlineData("-p")]
+    public void Should_ParseProjectName_When_ProjectOptionGiven(string flag)
+    {
+        var result = CommandLineParser.Parse(["./semantic-ir.jsonl", flag, "MyApp"]);
+
+        result.Options!.ProjectName.ShouldBe("MyApp");
+    }
+
+    [Fact]
+    public void Should_ReturnError_When_ProjectOptionMissingValue()
+    {
+        var result = CommandLineParser.Parse(["./semantic-ir.jsonl", "--project"]);
+
+        result.Error.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void Should_ParseListProjectsCommand_When_FirstArgumentIsListProjects()
+    {
+        var result = CommandLineParser.Parse(["list-projects"]);
+
+        result.Error.ShouldBeNull();
+        result.Options.ShouldNotBeNull();
+        result.Options!.Command.ShouldBe(CliCommand.ListProjects);
+        result.Options.InputFile.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Should_ParseListProjectsCommand_When_CasingDiffers()
+    {
+        var result = CommandLineParser.Parse(["List-Projects"]);
+
+        result.Options!.Command.ShouldBe(CliCommand.ListProjects);
+    }
+
+    [Fact]
+    public void Should_ParseListProjectsWithVerbose_When_VerboseFlagGiven()
+    {
+        var result = CommandLineParser.Parse(["list-projects", "--verbose"]);
+
+        result.Options!.Command.ShouldBe(CliCommand.ListProjects);
+        result.Options.Verbose.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Should_ReturnError_When_ListProjectsGivenAnUnknownOption()
+    {
+        var result = CommandLineParser.Parse(["list-projects", "--project", "MyApp"]);
+
+        result.Error.ShouldNotBeNull();
     }
 
     [Theory]

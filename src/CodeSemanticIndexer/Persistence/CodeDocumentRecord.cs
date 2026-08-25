@@ -6,7 +6,8 @@ namespace CodeSemanticIndexer.Persistence;
 /// metadata. <see cref="DocumentId"/> is the business identifier assigned by the upstream
 /// static-analysis tool (semantic-ir.jsonl's "id") - it is not the table's primary key (that is a
 /// database-generated bigint), only a column enforced unique together with
-/// <see cref="EmbeddingModelId"/>.
+/// <see cref="EmbeddingModelId"/>. <see cref="ProjectId"/> is the same for every record in one
+/// indexing run - see <see cref="ProjectRecord"/>.
 /// </summary>
 public sealed record CodeDocumentRecord(
     string DocumentId,
@@ -14,7 +15,7 @@ public sealed record CodeDocumentRecord(
     string? SchemaVersion,
     string Kind,
     string? Language,
-    string Project,
+    long ProjectId,
     string? Namespace,
     string? TypeName,
     string? Member,

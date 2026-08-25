@@ -19,12 +19,12 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
     private const string UpsertSql =
         """
         INSERT INTO code_documents (
-            document_id, embedding_model_id, schema_version, kind, language, project,
+            document_id, embedding_model_id, schema_version, kind, language, project_id,
             namespace, type_name, member, source_file, source_hash, analyzed_at,
             embedding_text, embedding_text_hash, embedding, embedding_provider,
             embedding_dimensions, metadata, indexed_at
         ) VALUES (
-            @DocumentId, @EmbeddingModelId, @SchemaVersion, @Kind, @Language, @Project,
+            @DocumentId, @EmbeddingModelId, @SchemaVersion, @Kind, @Language, @ProjectId,
             @Namespace, @TypeName, @Member, @SourceFile, @SourceHash, @AnalyzedAt,
             @EmbeddingText, @EmbeddingTextHash, @Embedding, @EmbeddingProvider,
             @EmbeddingDimensions, @Metadata::jsonb, @IndexedAt
@@ -33,7 +33,7 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             schema_version = EXCLUDED.schema_version,
             kind = EXCLUDED.kind,
             language = EXCLUDED.language,
-            project = EXCLUDED.project,
+            project_id = EXCLUDED.project_id,
             namespace = EXCLUDED.namespace,
             type_name = EXCLUDED.type_name,
             member = EXCLUDED.member,
@@ -157,7 +157,7 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
         record.SchemaVersion,
         record.Kind,
         record.Language,
-        record.Project,
+        record.ProjectId,
         record.Namespace,
         record.TypeName,
         record.Member,

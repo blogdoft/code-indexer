@@ -106,17 +106,11 @@ public sealed class JsonlSemanticDocumentReader : ISemanticDocumentReader
                 return new SemanticDocumentReadError(lineNumber, $"Line {lineNumber}: {kindError}");
             }
 
-            if (!TryGetRequiredString(root, "project", out var project, out var projectError))
-            {
-                return new SemanticDocumentReadError(lineNumber, $"Line {lineNumber}: {projectError}");
-            }
-
             var document = new SemanticDocument
             {
                 LineNumber = lineNumber,
                 Id = id,
                 Kind = kind,
-                Project = project,
                 Namespace = GetOptionalString(root, "namespace"),
                 Language = GetOptionalString(root, "language"),
                 TypeName = ResolveTypeName(root, kind),

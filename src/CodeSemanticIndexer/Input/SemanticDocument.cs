@@ -18,8 +18,6 @@ public sealed class SemanticDocument
     /// <summary>Document discriminator, e.g. "type" or "method". Not assumed to be a closed set.</summary>
     public required string Kind { get; init; }
 
-    public required string Project { get; init; }
-
     public string? Namespace { get; init; }
 
     public string? Language { get; init; }

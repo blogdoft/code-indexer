@@ -107,14 +107,32 @@ shows the OpenAI provider shape - copy what you need, it is not loaded automatic
 ### CLI
 
 ```text
-CodeSemanticIndexer <input.jsonl> [--verbose] [--environment NAME]
+CodeSemanticIndexer <input.jsonl> [--project NAME] [--verbose] [--environment NAME]
+CodeSemanticIndexer list-projects [--verbose] [--environment NAME]
 CodeSemanticIndexer --help
 ```
 
 ```bash
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --project MyApp
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --verbose
+dotnet run --project src/CodeSemanticIndexer -- list-projects
 ```
+
+#### Projects
+
+Every document indexed in one run belongs to exactly one project. Resolution order:
+
+1. `--project`/`-p NAME` on the command line, if given.
+2. Otherwise, when running interactively, you are prompted for a name; typing one uses it.
+3. Otherwise (prompt left blank, or stdin is not a terminal - e.g. CI) the project name is
+   detected from the input file's own location: the name of the nearest ancestor directory
+   containing a `.git` entry (the git repository's folder name), or the input file's containing
+   folder name if no git repository is found.
+
+The resolved name is upserted into the `projects` table (see [PostgreSQL / pgvector](#postgresql--pgvector)),
+and every `code_documents` row from that run references it via `project_id`. `CodeSemanticIndexer
+list-projects` lists every project currently stored.
 
 ## Running with OpenAI
 
@@ -259,6 +277,14 @@ assigned by the upstream static-analysis tool) is a business/natural identifier,
 only enforced unique together with `embedding_model_id`.
 
 ```sql
+-- projects: one row per codebase this CLI has ever indexed into. The name is resolved once per
+-- run (see "Projects" above) - not read per document - since one semantic-ir.jsonl always
+-- describes one codebase.
+CREATE TABLE projects (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text UNIQUE, created_at timestamptz
+);
+
 -- embedding_models: one row per (provider, model, dimensions) combination ever indexed with.
 -- code_documents.embedding_model_id is a numeric foreign key into it - this is what stops vectors
 -- from two different embedding spaces from ever being compared against each other.
@@ -272,7 +298,8 @@ CREATE TABLE embedding_models (
 CREATE TABLE code_documents (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     document_id text, embedding_model_id bigint REFERENCES embedding_models (id),
-    schema_version text, kind text, language text, project text,
+    project_id bigint REFERENCES projects (id),
+    schema_version text, kind text, language text,
     namespace text, type_name text, member text,
     source_file text, source_hash text, analyzed_at timestamptz,
     embedding_text text, embedding_text_hash text,
@@ -370,13 +397,17 @@ Which one runs is decided at startup by `EmbeddingGeneratorResolver`
 
 Responsibilities inside the main `CodeSemanticIndexer` project are kept separate on purpose:
 
-- `Cli/` - argument parsing only.
+- `Cli/` - argument/command parsing (`list-projects` vs. indexing) and project name resolution
+  (`ProjectNameResolver`: explicit `--project`, interactive prompt, or git/folder detection).
 - `Configuration/` - strongly-typed `IndexingOptions` (embedding options live in `Embeddings.Abstractions`).
 - `Input/` - JSONL streaming + minimal document envelope (`SemanticDocument`). Tolerant of schema
-  evolution: only `id`/`kind`/`project` are hard-required; everything else, including document
-  kinds not yet invented, rides along in `RawDocument` (the original parsed JSON) rather than being
-  hand-modeled field by field.
+  evolution: only `id`/`kind` are hard-required; everything else, including document kinds not yet
+  invented, rides along in `RawDocument` (the original parsed JSON) rather than being hand-modeled
+  field by field. The project every document belongs to is not read per line - it is resolved once
+  per run (see "Projects" above).
 - `Persistence/` - all SQL lives here, via [Dapper](https://github.com/DapperLib/Dapper). No ORM.
+  `ProjectRepository` owns the `projects` table; `CodeDocumentRepository` owns `code_documents` and
+  `embedding_models`.
 - `Migrations/` - [FluentMigrator](https://fluentmigrator.github.io/) migration classes plus a thin
   `DatabaseMigrator` wrapper; FluentMigrator itself tracks what has been applied.
 - `Indexing/` - `SemanticIndexer` is pure orchestration: it sequences the pieces above and applies

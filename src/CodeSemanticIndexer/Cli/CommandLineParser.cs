@@ -1,7 +1,9 @@
 namespace CodeSemanticIndexer.Cli;
 
 /// <summary>
-/// Parses the CLI surface: <c>CodeSemanticIndexer &lt;input.jsonl&gt; [--verbose] [--environment NAME]</c>.
+/// Parses the CLI surface:
+/// <c>CodeSemanticIndexer &lt;input.jsonl&gt; [--project NAME] [--verbose] [--environment NAME]</c>
+/// and <c>CodeSemanticIndexer list-projects [--verbose] [--environment NAME]</c>.
 /// </summary>
 public static class CommandLineParser
 {
@@ -11,26 +13,91 @@ public static class CommandLineParser
 
         Usage:
           CodeSemanticIndexer <input.jsonl> [options]
+          CodeSemanticIndexer list-projects [options]
 
         Arguments:
           <input.jsonl>          Path to the JSONL file produced by the code semantic analyzer.
 
+        Commands:
+          list-projects           List every project currently stored in the database.
+
         Options:
-          --verbose, -v           Enable verbose (debug) logging.
+          --project, -p NAME      Project this run's documents belong to. If omitted, you are
+                                   prompted for one; leaving the prompt blank (or running
+                                   non-interactively) detects it from the git repository name (or
+                                   folder name) of the input file. Ignored by list-projects.
+          --verbose, -v            Enable verbose (debug) logging.
           --environment, -e NAME  .NET environment name used to load appsettings.{NAME}.json.
           --help, -h               Show this help text.
 
         Examples:
           CodeSemanticIndexer ./semantic-ir.jsonl
+          CodeSemanticIndexer ./semantic-ir.jsonl --project MyApp
           CodeSemanticIndexer ./semantic-ir.jsonl --verbose
+          CodeSemanticIndexer list-projects
           CodeSemanticIndexer --help
         """;
 
     public static CommandLineParseResult Parse(IReadOnlyList<string> args)
     {
+        if (args.Count > 0 && string.Equals(args[0], "list-projects", StringComparison.OrdinalIgnoreCase))
+        {
+            return ParseListProjects(args);
+        }
+
+        return ParseIndex(args);
+    }
+
+    private static CommandLineParseResult ParseListProjects(IReadOnlyList<string> args)
+    {
+        var verbose = false;
+        string? environment = null;
+
+        for (var i = 1; i < args.Count; i++)
+        {
+            var arg = args[i];
+
+            switch (arg)
+            {
+                case "--help":
+                case "-h":
+                case "-?":
+                    return CommandLineParseResult.Help();
+
+                case "--verbose":
+                case "-v":
+                    verbose = true;
+                    break;
+
+                case "--environment":
+                case "-e":
+                    if (i + 1 >= args.Count)
+                    {
+                        return CommandLineParseResult.Failure($"Missing value for '{arg}'.");
+                    }
+
+                    environment = args[++i];
+                    break;
+
+                default:
+                    return CommandLineParseResult.Failure($"Unknown option for 'list-projects': '{arg}'.");
+            }
+        }
+
+        return CommandLineParseResult.Success(new CommandLineOptions
+        {
+            Command = CliCommand.ListProjects,
+            Verbose = verbose,
+            EnvironmentName = environment,
+        });
+    }
+
+    private static CommandLineParseResult ParseIndex(IReadOnlyList<string> args)
+    {
         string? inputFile = null;
         var verbose = false;
         string? environment = null;
+        string? project = null;
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -58,6 +125,16 @@ public static class CommandLineParser
                     environment = args[++i];
                     break;
 
+                case "--project":
+                case "-p":
+                    if (i + 1 >= args.Count)
+                    {
+                        return CommandLineParseResult.Failure($"Missing value for '{arg}'.");
+                    }
+
+                    project = args[++i];
+                    break;
+
                 default:
                     if (arg.StartsWith('-'))
                     {
@@ -82,7 +159,9 @@ public static class CommandLineParser
 
         return CommandLineParseResult.Success(new CommandLineOptions
         {
+            Command = CliCommand.Index,
             InputFile = inputFile,
+            ProjectName = project,
             Verbose = verbose,
             EnvironmentName = environment,
         });

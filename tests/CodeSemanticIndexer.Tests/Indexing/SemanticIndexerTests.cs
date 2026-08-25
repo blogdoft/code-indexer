@@ -25,11 +25,14 @@ public class SemanticIndexerTests
             .Returns(new Dictionary<string, string>());
     }
 
+    private const long TestProjectId = 1;
+
     private SemanticIndexer CreateIndexer(IndexingOptions? indexingOptions = null, EmbeddingOptions? embeddingOptions = null) =>
         new(
             _reader,
             _generator,
             _repository,
+            TestProjectId,
             embeddingOptions ?? new EmbeddingOptions { Provider = "Fake", Model = "fake-model", Dimensions = 4 },
             indexingOptions ?? new IndexingOptions { BatchSize = 10 },
             NullLogger<SemanticIndexer>.Instance);
@@ -140,7 +143,7 @@ public class SemanticIndexerTests
         captured.ShouldNotBeNull();
         captured!.DocumentId.ShouldBe("T:MyApp.Services.OrderService");
         captured.Kind.ShouldBe("type");
-        captured.Project.ShouldBe("MyApp.Services");
+        captured.ProjectId.ShouldBe(TestProjectId);
         captured.TypeName.ShouldBe("MyApp.Services.OrderService");
         captured.MetadataJson.ShouldNotContain("embeddingText");
         captured.MetadataJson.ShouldContain("typeKind");
@@ -233,6 +236,7 @@ public class SemanticIndexerTests
                 _reader,
                 wrapper,
                 _repository,
+                TestProjectId,
                 new EmbeddingOptions { Provider = "Fake", Model = "fake-model", Dimensions = 4 },
                 options,
                 NullLogger<SemanticIndexer>.Instance)

@@ -55,6 +55,7 @@ var configuration = new ConfigurationBuilder()
     .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
     .AddJsonFile($"appsettings.{environmentName}.json", optional: true, reloadOnChange: false)
     .AddEnvironmentVariables()
+    .AddUserSecrets<Program>()
     .Build();
 
 using var loggerFactory = LoggerFactory.Create(builder =>
@@ -72,13 +73,6 @@ var logger = loggerFactory.CreateLogger("CodeSemanticIndexer");
 
 try
 {
-    if (!File.Exists(cliOptions.InputFile))
-    {
-        throw new InputFileNotFoundException(cliOptions.InputFile);
-    }
-
-    WarnOnUnexpectedExtension(cliOptions.InputFile, logger);
-
     var embeddingOptions = configuration.GetSection(EmbeddingOptions.SectionName).Get<EmbeddingOptions>() ?? new EmbeddingOptions();
     var indexingOptions = configuration.GetSection(IndexingOptions.SectionName).Get<IndexingOptions>() ?? new IndexingOptions();
 
@@ -90,22 +84,43 @@ try
     }
 
     await using var provider = BuildServiceProvider(loggerFactory, embeddingOptions, indexingOptions, connectionString);
+    var projectRepository = provider.GetRequiredService<IProjectRepository>();
+
+    if (cliOptions.Command == CliCommand.ListProjects)
+    {
+        await projectRepository.EnsureSchemaAsync(cancellationSource.Token).ConfigureAwait(false);
+        var projects = await projectRepository.ListProjectsAsync(cancellationSource.Token).ConfigureAwait(false);
+        PrintProjects(projects);
+        return ExitCode.Success;
+    }
+
+    if (!File.Exists(cliOptions.InputFile))
+    {
+        throw new InputFileNotFoundException(cliOptions.InputFile!);
+    }
+
+    WarnOnUnexpectedExtension(cliOptions.InputFile!, logger);
 
     var embeddingGenerator = provider.GetRequiredService<EmbeddingGeneratorResolver>().Resolve(embeddingOptions);
     try
     {
-        PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString);
+        await projectRepository.EnsureSchemaAsync(cancellationSource.Token).ConfigureAwait(false);
 
+        var projectName = ResolveProjectName(cliOptions.ProjectName, cliOptions.InputFile!);
+        var projectId = await projectRepository.EnsureProjectAsync(projectName, cancellationSource.Token).ConfigureAwait(false);
+
+        PrintRunHeader(cliOptions.InputFile!, embeddingOptions, connectionString, projectName);
 
         var indexer = new SemanticIndexer(
             provider.GetRequiredService<ISemanticDocumentReader>(),
             embeddingGenerator,
             provider.GetRequiredService<ICodeDocumentRepository>(),
+            projectId,
             embeddingOptions,
             indexingOptions,
             provider.GetRequiredService<ILogger<SemanticIndexer>>());
 
-        var result = await indexer.RunAsync(cliOptions.InputFile, cancellationSource.Token).ConfigureAwait(false);
+        var result = await indexer.RunAsync(cliOptions.InputFile!, cancellationSource.Token).ConfigureAwait(false);
 
         PrintSummary(result);
 
@@ -171,9 +186,48 @@ static ServiceProvider BuildServiceProvider(
     services.AddSingleton<DatabaseMigrator>();
 
     services.AddSingleton<ICodeDocumentRepository, CodeDocumentRepository>();
+    services.AddSingleton<IProjectRepository, ProjectRepository>();
     services.AddSingleton<ISemanticDocumentReader, JsonlSemanticDocumentReader>();
 
     return services.BuildServiceProvider();
+}
+
+/// <summary>
+/// Resolves the project every document in this run belongs to: an explicitly given name always
+/// wins; otherwise, when standard input is a real terminal, the user is prompted for one (blank
+/// falls through to detection); a non-interactive session (input redirected/piped, e.g. CI) skips
+/// the prompt entirely and goes straight to detection.
+/// </summary>
+static string ResolveProjectName(string? providedName, string inputFile)
+{
+    if (!string.IsNullOrWhiteSpace(providedName))
+    {
+        return providedName.Trim();
+    }
+
+    if (Console.IsInputRedirected)
+    {
+        return ProjectNameResolver.DetectFromPath(inputFile);
+    }
+
+    Console.Write("Project name (leave blank to detect from git/folder): ");
+    var typed = Console.ReadLine();
+    return ProjectNameResolver.Resolve(typed, inputFile);
+}
+
+static void PrintProjects(IReadOnlyList<ProjectRecord> projects)
+{
+    if (projects.Count == 0)
+    {
+        Console.WriteLine("No projects found.");
+        return;
+    }
+
+    Console.WriteLine($"{"Id",6}  {"Name",-40}  {"Created At"}");
+    foreach (var project in projects)
+    {
+        Console.WriteLine($"{project.Id,6}  {project.Name,-40}  {project.CreatedAt:u}");
+    }
 }
 
 static void WarnOnUnexpectedExtension(string path, ILogger logger)
@@ -188,10 +242,13 @@ static void WarnOnUnexpectedExtension(string path, ILogger logger)
     }
 }
 
-static void PrintRunHeader(string inputFile, EmbeddingOptions embeddingOptions, string connectionString)
+static void PrintRunHeader(string inputFile, EmbeddingOptions embeddingOptions, string connectionString, string projectName)
 {
     Console.WriteLine("Input:");
     Console.WriteLine(Path.GetFullPath(inputFile));
+    Console.WriteLine();
+    Console.WriteLine("Project:");
+    Console.WriteLine(projectName);
     Console.WriteLine();
     Console.WriteLine("Embedding provider:");
     Console.WriteLine(embeddingOptions.Provider);

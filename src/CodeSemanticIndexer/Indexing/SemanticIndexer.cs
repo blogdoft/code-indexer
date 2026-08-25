@@ -19,6 +19,7 @@ public sealed class SemanticIndexer
     private readonly ISemanticDocumentReader _reader;
     private readonly IEmbeddingGenerator _embeddingGenerator;
     private readonly ICodeDocumentRepository _repository;
+    private readonly long _projectId;
     private readonly EmbeddingOptions _embeddingOptions;
     private readonly IndexingOptions _indexingOptions;
     private readonly ILogger<SemanticIndexer> _logger;
@@ -27,6 +28,7 @@ public sealed class SemanticIndexer
         ISemanticDocumentReader reader,
         IEmbeddingGenerator embeddingGenerator,
         ICodeDocumentRepository repository,
+        long projectId,
         EmbeddingOptions embeddingOptions,
         IndexingOptions indexingOptions,
         ILogger<SemanticIndexer> logger)
@@ -34,6 +36,7 @@ public sealed class SemanticIndexer
         _reader = reader;
         _embeddingGenerator = embeddingGenerator;
         _repository = repository;
+        _projectId = projectId;
         _embeddingOptions = embeddingOptions;
         _indexingOptions = indexingOptions;
         _logger = logger;
@@ -268,7 +271,7 @@ public sealed class SemanticIndexer
                 SchemaVersion: doc.SchemaVersion,
                 Kind: doc.Kind,
                 Language: doc.Language,
-                Project: doc.Project,
+                ProjectId: _projectId,
                 Namespace: doc.Namespace,
                 TypeName: doc.TypeName,
                 Member: doc.Member,

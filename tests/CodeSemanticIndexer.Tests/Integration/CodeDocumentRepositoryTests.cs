@@ -26,6 +26,7 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
     private NpgsqlDataSource _dataSource = null!;
     private ServiceProvider _migrationProvider = null!;
     private CodeDocumentRepository _repository = null!;
+    private long _projectId;
 
     public async Task InitializeAsync()
     {
@@ -47,6 +48,9 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
 
         _repository = new CodeDocumentRepository(_dataSource, _migrationProvider.GetRequiredService<DatabaseMigrator>());
         await _repository.EnsureSchemaAsync();
+
+        var projectRepository = new ProjectRepository(_dataSource, _migrationProvider.GetRequiredService<DatabaseMigrator>());
+        _projectId = await projectRepository.EnsureProjectAsync("MyApp.Services");
     }
 
     public async Task DisposeAsync()
@@ -56,14 +60,14 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
-    private static CodeDocumentRecord SampleRecord(string documentId, long embeddingModelId, float[] vector, string embeddingText = "hello world") =>
+    private CodeDocumentRecord SampleRecord(string documentId, long embeddingModelId, float[] vector, string embeddingText = "hello world") =>
         new(
             DocumentId: documentId,
             EmbeddingModelId: embeddingModelId,
             SchemaVersion: "1.0",
             Kind: "type",
             Language: "csharp",
-            Project: "MyApp.Services",
+            ProjectId: _projectId,
             Namespace: "MyApp.Services",
             TypeName: "MyApp.Services.OrderService",
             Member: null,

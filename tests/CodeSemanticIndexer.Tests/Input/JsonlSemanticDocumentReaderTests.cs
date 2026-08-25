@@ -31,7 +31,6 @@ public class JsonlSemanticDocumentReaderTests
         var success = results[0].ShouldBeOfType<SemanticDocumentReadSuccess>();
         success.Document.Kind.ShouldBe("type");
         success.Document.Id.ShouldBe("T:MyApp.Services.OrderService");
-        success.Document.Project.ShouldBe("MyApp.Services");
         success.Document.TypeName.ShouldBe("MyApp.Services.OrderService");
         success.Document.Member.ShouldBeNull();
         success.Document.EmbeddingText.ShouldContain("Entity kind: type.");
@@ -80,7 +79,6 @@ public class JsonlSemanticDocumentReaderTests
     [Theory]
     [InlineData("""{"kind":"type","project":"P","embeddingText":"x"}""", "id")]
     [InlineData("""{"id":"T:X","project":"P","embeddingText":"x"}""", "kind")]
-    [InlineData("""{"id":"T:X","kind":"type","embeddingText":"x"}""", "project")]
     public async Task Should_ReturnError_When_RequiredFieldIsMissing(string line, string missingField)
     {
         var results = await ReadAllAsync(line);
