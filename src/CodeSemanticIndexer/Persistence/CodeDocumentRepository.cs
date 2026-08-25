@@ -13,6 +13,8 @@ namespace CodeSemanticIndexer.Persistence;
 /// <see cref="VectorTypeHandler"/> is registered once (statically) so the pgvector CLR type can be
 /// passed as a plain Dapper parameter; <c>metadata</c> (jsonb) needs no such handler - it is bound
 /// as a plain string with a <c>::jsonb</c> cast in the SQL text.
+/// <see cref="EnsureEmbeddingModelAsync"/> also creates a dedicated HNSW index for every embedding
+/// model the first time it is registered - see the method's own doc comment.
 /// </summary>
 public sealed class CodeDocumentRepository : ICodeDocumentRepository
 {
@@ -54,7 +56,7 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
         INSERT INTO embedding_models (provider, model, dimensions, normalized)
         VALUES (@Provider, @Model, @Dimensions, @Normalized)
         ON CONFLICT (provider, model, dimensions) DO UPDATE SET normalized = EXCLUDED.normalized
-        RETURNING id;
+        RETURNING id, (xmax = 0) AS inserted;
         """;
 
     private const string GetExistingHashesSql =
@@ -92,12 +94,35 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        return await ExecuteAsync(() => connection.QuerySingleAsync<long>(
+        var (id, inserted) = await ExecuteAsync(() => connection.QuerySingleAsync<(long Id, bool Inserted)>(
             new CommandDefinition(
                 EnsureEmbeddingModelSql,
                 new { model.Provider, model.Model, model.Dimensions, model.Normalized },
                 cancellationToken: cancellationToken))).ConfigureAwait(false);
+
+        if (inserted)
+        {
+            // A brand-new embedding_models row means a dimensionality/model that has never been
+            // queried before - build its dedicated ANN index now, while code_documents has no rows
+            // for it yet (or very few), instead of leaving it to a manual step. "embedding" has no
+            // declared dimension (see InitialSchema migration), so the index expression casts to
+            // this model's fixed dimensions, and is scoped to this model's id via a partial WHERE -
+            // both required for pgvector's HNSW to accept the otherwise-unconstrained column. See
+            // README.md "pgvector indexing strategy".
+            await ExecuteAsync(() => connection.ExecuteAsync(
+                new CommandDefinition(BuildEmbeddingHnswIndexSql(id, model.Dimensions), cancellationToken: cancellationToken)))
+                .ConfigureAwait(false);
+        }
+
+        return id;
     }
+
+    private static string BuildEmbeddingHnswIndexSql(long embeddingModelId, int dimensions) =>
+        $"""
+        CREATE INDEX IF NOT EXISTS ix_code_documents_embedding_hnsw_{embeddingModelId}
+            ON code_documents USING hnsw ((embedding::vector({dimensions})) vector_cosine_ops)
+            WHERE embedding_model_id = {embeddingModelId};
+        """;
 
     public async Task<IReadOnlyDictionary<string, string>> GetExistingEmbeddingTextHashesAsync(
         IReadOnlyCollection<string> documentIds,

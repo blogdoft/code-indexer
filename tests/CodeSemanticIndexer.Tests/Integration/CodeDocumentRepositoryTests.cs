@@ -219,6 +219,31 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Should_CreateScopedHnswIndex_When_NewEmbeddingModelIsRegistered()
+    {
+        var modelId = await _repository.EnsureEmbeddingModelAsync(new EmbeddingModelInfo("Fake", "hnsw-model", 4, true));
+
+        await using var connection = await _dataSource.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT indexdef FROM pg_indexes WHERE tablename = 'code_documents' AND indexname = @name;";
+        command.Parameters.AddWithValue("name", $"ix_code_documents_embedding_hnsw_{modelId}");
+        var indexDef = (string?)await command.ExecuteScalarAsync();
+
+        indexDef.ShouldNotBeNull();
+        indexDef.ShouldContain("hnsw");
+        indexDef.ShouldContain($"embedding_model_id = {modelId}");
+    }
+
+    [Fact]
+    public async Task Should_NotFail_When_EnsureEmbeddingModelCalledTwiceAfterIndexAlreadyExists()
+    {
+        var first = await _repository.EnsureEmbeddingModelAsync(new EmbeddingModelInfo("Fake", "hnsw-model-2", 4, true));
+        var second = await _repository.EnsureEmbeddingModelAsync(new EmbeddingModelInfo("Fake", "hnsw-model-2", 4, true));
+
+        second.ShouldBe(first);
+    }
+
+    [Fact]
     public async Task Should_ReturnExistingHashes_When_DocumentsAlreadyIndexed()
     {
         var modelId = await _repository.EnsureEmbeddingModelAsync(new EmbeddingModelInfo("Fake", "test-model", 4, true));

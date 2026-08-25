@@ -88,12 +88,13 @@ public sealed class InitialSchema : Migration
 
         // No ANN vector index (HNSW/IVFFlat) is created here on purpose: this table can hold
         // embeddings from multiple models/dimensions at once, and pgvector's ANN indexes require a
-        // single fixed dimensionality at build time - "embedding" is deliberately unconstrained. Once
-        // a deployment settles on one embedding_model for querying, create a partial index scoped to
-        // it, indexing a cast expression instead of the bare column so pgvector has a fixed dimension
-        // to work with, e.g. for a 1024-dimension model with embedding_model_id = 3:
+        // single fixed dimensionality at build time - "embedding" is deliberately unconstrained.
+        // Instead, CodeDocumentRepository.EnsureEmbeddingModelAsync creates one partial HNSW index
+        // per embedding_models row the first time it is inserted, indexing a cast expression scoped
+        // to that model's id instead of the bare column, e.g. for a 1024-dimension model with
+        // embedding_model_id = 3:
         //
-        //   CREATE INDEX ix_code_documents_embedding_hnsw
+        //   CREATE INDEX IF NOT EXISTS ix_code_documents_embedding_hnsw_3
         //       ON code_documents USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
         //       WHERE embedding_model_id = 3;
         //

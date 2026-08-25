@@ -320,28 +320,34 @@ compared - **never mix vectors from two different models/providers/dimensions.**
 
 ### pgvector indexing strategy
 
-Because the table can hold multiple dimensionalities at once, **no ANN index (HNSW/IVFFlat) is
-created automatically** - pgvector's ANN indexes require one fixed dimensionality, and building one
-against a genuinely multi-model table would be either wrong or would silently exclude rows. Once a
-deployment has settled on one `embedding_model` for querying, create a partial index scoped to it.
+Because the table can hold multiple dimensionalities at once, no single ANN index (HNSW/IVFFlat) is
+created in the schema migration - pgvector's ANN indexes require one fixed dimensionality, and
+building one against a genuinely multi-model table would be either wrong or would silently exclude
+rows. Instead, `CodeDocumentRepository.EnsureEmbeddingModelAsync` creates one partial HNSW index per
+`embedding_models` row automatically, the first time that model is registered (an `xmax = 0` check
+on the `INSERT ... ON CONFLICT` distinguishes a genuinely new row from one already present, so the
+index is only built once per model).
 
 `embedding` itself has no declared dimension (it's an unconstrained `vector` column - see above), and
 pgvector's HNSW/IVFFlat indexes need one at index-build time, so a plain
-`USING hnsw (embedding vector_cosine_ops)` fails with `ERROR: column does not have dimensions`. Fix
-this by indexing an **expression** that casts to the fixed size of the one model you're indexing,
-instead of the bare column:
+`USING hnsw (embedding vector_cosine_ops)` fails with `ERROR: column does not have dimensions`. This
+is fixed by indexing an **expression** that casts to the fixed size of that one model, instead of the
+bare column, scoped with a partial `WHERE`:
 
 ```sql
-CREATE INDEX ix_code_documents_embedding_hnsw
+CREATE INDEX IF NOT EXISTS ix_code_documents_embedding_hnsw_3
     ON code_documents USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
-    WHERE embedding_model_id = <embedding_models.id, e.g. 3>;
+    WHERE embedding_model_id = 3;
 ```
 
-Replace `1024` with that model's actual `dimensions`, and the `embedding_model_id` value with its
-numeric id (see the `embedding_models` table). Because this is an *expression* index, a query only
-uses it when its `ORDER BY`/`WHERE` reference the identical expression -
-`embedding::vector(1024) <=> '[...]'::vector(1024)`, not the bare `embedding` column - alongside the
-same `embedding_model_id` filter used above.
+(`1024` is that model's `dimensions`, `3` its `embedding_models.id` - see that table.) Because this
+is an *expression* index, a query only uses it when its `ORDER BY`/`WHERE` reference the identical
+expression - `embedding::vector(1024) <=> '[...]'::vector(1024)`, not the bare `embedding` column -
+alongside the same `embedding_model_id` filter used above.
+
+If a model was registered before this behavior existed, `EnsureEmbeddingModelAsync` won't build an
+index for it retroactively - the row already exists, so the insert-only check never fires. Run the
+`CREATE INDEX IF NOT EXISTS` statement above by hand once, with that model's id and dimensions.
 
 Cosine distance (`vector_cosine_ops` / the `<=>` operator) is used throughout, matching how most
 current embedding models are meant to be compared; adjust only if a specific model's documentation

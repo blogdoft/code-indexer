@@ -12,7 +12,9 @@ public interface ICodeDocumentRepository
     /// <summary>
     /// Idempotently registers (or fetches) the embedding model this run is using, returning its
     /// database-generated numeric id - the value every <see cref="CodeDocumentRecord.EmbeddingModelId"/>
-    /// in this run must reference.
+    /// in this run must reference. The first time a given model is registered, this also creates a
+    /// partial HNSW index on code_documents scoped to that model's id and cast to its fixed
+    /// dimensions - see README.md "pgvector indexing strategy".
     /// </summary>
     Task<long> EnsureEmbeddingModelAsync(EmbeddingModelInfo model, CancellationToken cancellationToken = default);
 
