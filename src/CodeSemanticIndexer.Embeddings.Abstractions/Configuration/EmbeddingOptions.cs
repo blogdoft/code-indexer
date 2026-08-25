@@ -8,7 +8,11 @@ public sealed class EmbeddingOptions
 {
     public const string SectionName = "Embeddings";
 
-    /// <summary>One of: OpenAI, OpenAICompatible, Local.</summary>
+    /// <summary>
+    /// Name of the registered <see cref="Embeddings.IEmbeddingProviderFactory"/> to use (compared
+    /// case-insensitively) - e.g. OpenAI, OpenAICompatible, Ollama, Local. The exact set depends on
+    /// which provider modules the composition root registered; see Program.cs.
+    /// </summary>
     public string Provider { get; set; } = string.Empty;
 
     /// <summary>Model name/identifier passed to the provider (e.g. "text-embedding-3-small", "BAAI/bge-m3").</summary>

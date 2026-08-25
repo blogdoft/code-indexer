@@ -4,9 +4,17 @@ using Shouldly;
 
 namespace CodeSemanticIndexer.Tests.Configuration;
 
+/// <summary>
+/// Covers only the provider-agnostic rules in <see cref="EmbeddingOptionsValidator"/>.
+/// Provider-specific rules (required BaseUrl, LocalModelPath, API key, ...) now live in each
+/// provider module's own <c>IEmbeddingProviderFactory.Validate</c> and are tested alongside it
+/// (see Embeddings/OpenAI, Embeddings/Ollama, Embeddings/Local).
+/// </summary>
 public class EmbeddingOptionsValidatorTests
 {
-    private static EmbeddingOptions ValidOpenAiCompatible() => new()
+    private static readonly string[] KnownProviders = ["OpenAI", "OpenAICompatible", "Ollama", "Local"];
+
+    private static EmbeddingOptions ValidOptions() => new()
     {
         Provider = "OpenAICompatible",
         Model = "BAAI/bge-m3",
@@ -14,88 +22,72 @@ public class EmbeddingOptionsValidatorTests
     };
 
     [Fact]
-    public void Should_NotThrow_When_OpenAiCompatibleConfigurationIsValid()
+    public void Should_NotThrow_When_ConfigurationIsValid()
     {
-        Should.NotThrow(() => EmbeddingOptionsValidator.Validate(ValidOpenAiCompatible()));
+        Should.NotThrow(() => EmbeddingOptionsValidator.Validate(ValidOptions(), KnownProviders));
     }
 
     [Fact]
     public void Should_Throw_When_ProviderIsUnknown()
     {
-        var options = ValidOpenAiCompatible();
+        var options = ValidOptions();
         options.Provider = "SomethingElse";
 
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]
     public void Should_Throw_When_ProviderIsMissing()
     {
-        var options = ValidOpenAiCompatible();
+        var options = ValidOptions();
         options.Provider = "";
 
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]
     public void Should_Throw_When_ModelIsMissing()
     {
-        var options = ValidOpenAiCompatible();
+        var options = ValidOptions();
         options.Model = "";
 
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
-    }
-
-    [Fact]
-    public void Should_Throw_When_OpenAiCompatibleHasNoBaseUrl()
-    {
-        var options = ValidOpenAiCompatible();
-        options.BaseUrl = null;
-
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
-    }
-
-    [Fact]
-    public void Should_Throw_When_LocalHasNoModelPath()
-    {
-        var options = new EmbeddingOptions { Provider = "Local", Model = "bge-small", LocalModelPath = null };
-
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]
     public void Should_Throw_When_DimensionsIsZeroOrNegative()
     {
-        var options = ValidOpenAiCompatible();
+        var options = ValidOptions();
         options.Dimensions = 0;
 
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]
     public void Should_Throw_When_BatchSizeIsNotPositive()
     {
-        var options = ValidOpenAiCompatible();
+        var options = ValidOptions();
         options.BatchSize = 0;
 
-        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]
-    public void Should_Throw_When_OpenAiHasNoApiKeyAnywhere()
+    public void Should_Throw_When_TimeoutSecondsIsNotPositive()
     {
-        var previous = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        try
-        {
-            Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
-            var options = new EmbeddingOptions { Provider = "OpenAI", Model = "text-embedding-3-small", ApiKey = null };
+        var options = ValidOptions();
+        options.TimeoutSeconds = 0;
 
-            Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("OPENAI_API_KEY", previous);
-        }
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
+    }
+
+    [Fact]
+    public void Should_Throw_When_MaxRetriesIsNegative()
+    {
+        var options = ValidOptions();
+        options.MaxRetries = -1;
+
+        Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
 
     [Fact]

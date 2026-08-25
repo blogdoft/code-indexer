@@ -6,7 +6,9 @@ using CodeSemanticIndexer.Indexing;
 using CodeSemanticIndexer.Input;
 using CodeSemanticIndexer.Migrations;
 using CodeSemanticIndexer.Persistence;
+using FluentMigrator.Runner;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -79,7 +81,6 @@ try
 
     var embeddingOptions = configuration.GetSection(EmbeddingOptions.SectionName).Get<EmbeddingOptions>() ?? new EmbeddingOptions();
     var indexingOptions = configuration.GetSection(IndexingOptions.SectionName).Get<IndexingOptions>() ?? new IndexingOptions();
-    EmbeddingOptionsValidator.Validate(embeddingOptions);
 
     var connectionString = configuration.GetConnectionString("Database");
     if (string.IsNullOrWhiteSpace(connectionString))
@@ -88,22 +89,21 @@ try
             "ConnectionStrings:Database is required (see appsettings.json / appsettings.Example.json).");
     }
 
-    PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString);
+    await using var provider = BuildServiceProvider(loggerFactory, embeddingOptions, indexingOptions, connectionString);
 
-    using var httpClient = new HttpClient();
-    var embeddingGenerator = EmbeddingGeneratorFactory.Create(embeddingOptions, loggerFactory, httpClient);
+    var embeddingGenerator = provider.GetRequiredService<EmbeddingGeneratorResolver>().Resolve(embeddingOptions);
     try
     {
-        var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
-        dataSourceBuilder.UseVector();
-        await using var dataSource = dataSourceBuilder.Build();
+        PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString);
 
-        var migrationRunner = new SqlMigrationRunner(dataSource, loggerFactory.CreateLogger<SqlMigrationRunner>());
-        var repository = new PostgresCodeDocumentRepository(dataSource, migrationRunner);
-        var reader = new JsonlSemanticDocumentReader(loggerFactory.CreateLogger<JsonlSemanticDocumentReader>());
 
         var indexer = new SemanticIndexer(
-            reader, embeddingGenerator, repository, embeddingOptions, indexingOptions, loggerFactory.CreateLogger<SemanticIndexer>());
+            provider.GetRequiredService<ISemanticDocumentReader>(),
+            embeddingGenerator,
+            provider.GetRequiredService<ICodeDocumentRepository>(),
+            embeddingOptions,
+            indexingOptions,
+            provider.GetRequiredService<ILogger<SemanticIndexer>>());
 
         var result = await indexer.RunAsync(cliOptions.InputFile, cancellationSource.Token).ConfigureAwait(false);
 
@@ -133,6 +133,47 @@ catch (Exception ex)
 {
     logger.LogCritical(ex, "Unhandled error.");
     return ExitCode.UnhandledError;
+}
+
+/// <summary>
+/// Composition root: wires every embedding provider module, the Dapper/FluentMigrator-backed
+/// repository and the CLI's other collaborators into a single container. The chosen
+/// <see cref="IEmbeddingGenerator"/> is deliberately NOT registered here (see
+/// <see cref="EmbeddingGeneratorResolver"/>) - which one to construct is only known once
+/// Embeddings:Provider has been read, and modules must not know about each other to pick a winner.
+/// </summary>
+static ServiceProvider BuildServiceProvider(
+    ILoggerFactory loggerFactory, EmbeddingOptions embeddingOptions, IndexingOptions indexingOptions, string connectionString)
+{
+    var services = new ServiceCollection();
+
+    services.AddSingleton(loggerFactory);
+    services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+
+    services.AddSingleton(embeddingOptions);
+    services.AddSingleton(indexingOptions);
+
+    services.AddOpenAiEmbeddingProviders();
+    services.AddOllamaEmbeddingProvider();
+    services.AddLocalEmbeddingProvider();
+    services.AddSingleton<EmbeddingGeneratorResolver>();
+
+    var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+    dataSourceBuilder.UseVector();
+    services.AddSingleton(dataSourceBuilder.Build());
+
+    services.AddFluentMigratorCore()
+        .ConfigureRunner(rb => rb
+            .AddPostgres()
+            .WithGlobalConnectionString(connectionString)
+            .ScanIn(typeof(InitialSchema).Assembly).For.Migrations())
+        .AddLogging(lb => lb.AddFluentMigratorConsole());
+    services.AddSingleton<DatabaseMigrator>();
+
+    services.AddSingleton<ICodeDocumentRepository, CodeDocumentRepository>();
+    services.AddSingleton<ISemanticDocumentReader, JsonlSemanticDocumentReader>();
+
+    return services.BuildServiceProvider();
 }
 
 static void WarnOnUnexpectedExtension(string path, ILogger logger)

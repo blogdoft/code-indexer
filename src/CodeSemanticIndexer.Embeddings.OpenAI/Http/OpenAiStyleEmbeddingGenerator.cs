@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
@@ -9,24 +8,15 @@ namespace CodeSemanticIndexer.Embeddings.Http;
 /// Base implementation for any provider speaking the OpenAI "POST {baseUrl}/embeddings" wire
 /// format: the public OpenAI API itself, and any self-hosted/third-party server that mirrors it
 /// (text-embeddings-inference, vLLM, LM Studio, llama.cpp server, etc). Owns retry-with-backoff
-/// for transient failures and dimension validation; provider-specific classes only configure the
-/// <see cref="HttpClient"/> (base address, auth header).
+/// (via the shared <see cref="HttpRetryPolicy"/>) and dimension validation; provider-specific
+/// classes only configure the <see cref="HttpClient"/> (base address, auth header).
 /// </summary>
 public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
 {
-    private static readonly HashSet<HttpStatusCode> TransientStatusCodes =
-    [
-        HttpStatusCode.TooManyRequests,
-        HttpStatusCode.BadGateway,
-        HttpStatusCode.ServiceUnavailable,
-        HttpStatusCode.GatewayTimeout,
-    ];
-
     private readonly HttpClient _httpClient;
     private readonly int? _expectedDimensions;
     private readonly bool _normalize;
-    private readonly int _maxRetries;
-    private readonly ILogger _logger;
+    private readonly HttpRetryPolicy _retryPolicy;
     private int? _observedDimensions;
 
     protected OpenAiStyleEmbeddingGenerator(
@@ -43,8 +33,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
         Model = model;
         _expectedDimensions = expectedDimensions;
         _normalize = normalize;
-        _maxRetries = maxRetries;
-        _logger = logger;
+        _retryPolicy = new HttpRetryPolicy(provider, maxRetries, logger);
     }
 
     public string Provider { get; }
@@ -76,7 +65,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                if (!await ShouldRetryAsync(attempt, "request timed out", cancellationToken).ConfigureAwait(false))
+                if (!await _retryPolicy.ShouldRetryAsync(attempt, "request timed out", cancellationToken).ConfigureAwait(false))
                 {
                     throw new EmbeddingGenerationException(
                         $"Embedding request to provider '{Provider}' timed out after {attempt + 1} attempt(s).",
@@ -88,7 +77,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
             }
             catch (HttpRequestException ex)
             {
-                if (!await ShouldRetryAsync(attempt, ex.Message, cancellationToken).ConfigureAwait(false))
+                if (!await _retryPolicy.ShouldRetryAsync(attempt, ex.Message, cancellationToken).ConfigureAwait(false))
                 {
                     throw new EmbeddingGenerationException(
                         $"Embedding request to provider '{Provider}' failed after {attempt + 1} attempt(s): {ex.Message}",
@@ -107,10 +96,10 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
                     return await ParseResponseAsync(response, texts.Count, cancellationToken).ConfigureAwait(false);
                 }
 
-                if (TransientStatusCodes.Contains(response.StatusCode))
+                if (HttpRetryPolicy.IsTransientStatusCode(response.StatusCode))
                 {
                     var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-                    if (!await ShouldRetryAsync(attempt, $"HTTP {(int)response.StatusCode}: {body}", cancellationToken).ConfigureAwait(false))
+                    if (!await _retryPolicy.ShouldRetryAsync(attempt, $"HTTP {(int)response.StatusCode}: {body}", cancellationToken).ConfigureAwait(false))
                     {
                         throw new EmbeddingGenerationException(
                             $"Embedding provider '{Provider}' returned {(int)response.StatusCode} after {attempt + 1} attempt(s): {body}",
@@ -128,30 +117,6 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
                     wasTransient: false);
             }
         }
-    }
-
-    private async Task<bool> ShouldRetryAsync(int attempt, string reason, CancellationToken cancellationToken)
-    {
-        if (attempt >= _maxRetries)
-        {
-            return false;
-        }
-
-        var delay = ComputeBackoff(attempt);
-        _logger.LogWarning(
-            "Embedding request to provider '{Provider}' failed ({Reason}); retrying in {Delay} (attempt {Attempt}/{MaxRetries}).",
-            Provider, reason, delay, attempt + 1, _maxRetries);
-
-        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-        return true;
-    }
-
-    private static TimeSpan ComputeBackoff(int attempt)
-    {
-        var baseDelayMs = 500d * Math.Pow(2, attempt);
-        var jitterMs = Random.Shared.Next(0, 250);
-        var totalMs = Math.Min(baseDelayMs + jitterMs, 30_000);
-        return TimeSpan.FromMilliseconds(totalMs);
     }
 
     private async Task<IReadOnlyList<EmbeddingResult>> ParseResponseAsync(

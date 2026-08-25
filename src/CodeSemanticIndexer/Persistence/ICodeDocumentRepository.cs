@@ -9,8 +9,12 @@ public interface ICodeDocumentRepository
     /// <summary>Applies any pending schema migrations. Safe to call on every run.</summary>
     Task EnsureSchemaAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Idempotently registers (or fetches) the embedding model this run is using.</summary>
-    Task EnsureEmbeddingModelAsync(EmbeddingModelInfo model, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Idempotently registers (or fetches) the embedding model this run is using, returning its
+    /// database-generated numeric id - the value every <see cref="CodeDocumentRecord.EmbeddingModelId"/>
+    /// in this run must reference.
+    /// </summary>
+    Task<long> EnsureEmbeddingModelAsync(EmbeddingModelInfo model, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Looks up the stored embedding_text_hash for each of the given document ids under the given
@@ -18,12 +22,12 @@ public interface ICodeDocumentRepository
     /// present in the database are simply absent from the result.
     /// </summary>
     Task<IReadOnlyDictionary<string, string>> GetExistingEmbeddingTextHashesAsync(
-        IReadOnlyCollection<string> ids,
-        string embeddingModelId,
+        IReadOnlyCollection<string> documentIds,
+        long embeddingModelId,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts a batch of documents in a single transaction, keyed on (id, embedding_model).
+    /// Upserts a batch of documents in a single transaction, keyed on (document_id, embedding_model_id).
     /// Running the same batch twice never creates duplicate rows.
     /// </summary>
     Task UpsertBatchAsync(

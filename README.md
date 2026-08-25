@@ -29,6 +29,7 @@ schema beyond what it needs to route/store it. Its only job is embedding generat
 - [Configuration](#configuration)
 - [Running with OpenAI](#running-with-openai)
 - [Running with an OpenAI-compatible endpoint](#running-with-an-openai-compatible-endpoint)
+- [Running with Ollama](#running-with-ollama)
 - [Running the Local provider](#running-the-local-provider)
 - [PostgreSQL / pgvector](#postgresql--pgvector)
 - [Architecture](#architecture)
@@ -78,7 +79,7 @@ precedence, `Section__Key` syntax, e.g. `Embeddings__ApiKey`).
     "Database": "Host=localhost;Port=5432;Database=code_rag;Username=postgres;Password=postgres"
   },
   "Embeddings": {
-    "Provider": "OpenAICompatible",   // OpenAI | OpenAICompatible | Local
+    "Provider": "OpenAICompatible",   // OpenAI | OpenAICompatible | Ollama | Local
     "Model": "BAAI/bge-m3",
     "BaseUrl": "http://localhost:8080/v1",
     "ApiKey": null,                   // OpenAI: falls back to OPENAI_API_KEY
@@ -153,11 +154,13 @@ to mean any particular product.
 
 `ApiKey` is optional for this provider (many local deployments don't authenticate).
 
-### Example: Ollama + bge-m3
+## Running with Ollama
 
-[Ollama](https://ollama.com/) exposes an OpenAI-compatible `POST /v1/embeddings` route, so it works
-with the `OpenAICompatible` provider - no separate integration needed. Pull the model once, then
-point the indexer at Ollama's API:
+[Ollama](https://ollama.com/) is handled by its own provider module
+(`CodeSemanticIndexer.Embeddings.Ollama`), speaking Ollama's native `POST {BaseUrl}/api/embed`
+wire format directly - rather than routing through the `OpenAICompatible` provider's OpenAI wire
+format. `BaseUrl` should point at the Ollama server root (no `/v1` suffix). Pull the model once,
+then point the indexer at it:
 
 ```bash
 ollama pull bge-m3
@@ -166,8 +169,8 @@ ollama pull bge-m3
 ```json
 {
   "Embeddings": {
-    "Provider": "OpenAICompatible",
-    "BaseUrl": "http://localhost:11434/v1",
+    "Provider": "Ollama",
+    "BaseUrl": "http://localhost:11434",
     "Model": "bge-m3",
     "Dimensions": 1024,
     "Normalize": true
@@ -179,11 +182,10 @@ ollama pull bge-m3
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
 ```
 
-`ApiKey` can stay `null` - Ollama's OpenAI-compatible endpoint doesn't require authentication by
-default. This is also the recommended way to run BGE-M3 locally: Ollama runs the real BGE-M3
-pipeline (SentencePiece tokenizer, dense pooling) server-side, which is exactly what the `Local`
-provider in this CLI cannot do in-process - see [Running the Local provider](#running-the-local-provider)
-for why.
+`ApiKey` is not used by this provider - Ollama doesn't authenticate by default. This is also the
+recommended way to run BGE-M3 locally: Ollama runs the real BGE-M3 pipeline (SentencePiece
+tokenizer, dense pooling) server-side, which is exactly what the `Local` provider in this CLI
+cannot do in-process - see [Running the Local provider](#running-the-local-provider) for why.
 
 ## Running the Local provider
 
@@ -246,21 +248,30 @@ Requires the [`vector`](https://github.com/pgvector/pgvector) extension, **versi
 for an unconstrained `vector` column - see below). The connection string comes exclusively from
 `ConnectionStrings:Database` (`configuration.GetConnectionString("Database")`) - never hardcoded.
 
-Schema is applied automatically on every run via versioned SQL files in
-`src/CodeSemanticIndexer/Migrations/Sql/`, tracked in a `schema_migrations` table - no manual setup
-required beyond having a reachable, empty PostgreSQL database.
+Schema is applied automatically on every run via [FluentMigrator](https://fluentmigrator.github.io/)
+migrations in `src/CodeSemanticIndexer/Migrations/Migrations/` (C# classes, identified by a
+`yyyyMMddHHmmss` timestamp), tracked in FluentMigrator's own `VersionInfo` table - no manual setup
+required beyond having a reachable, empty PostgreSQL database. All SQL at runtime (migrations
+aside) goes through [Dapper](https://github.com/DapperLib/Dapper) - no hand-rolled ADO.NET.
+
+Every primary and foreign key is numeric (`bigint identity`) - `code_documents.document_id` (the id
+assigned by the upstream static-analysis tool) is a business/natural identifier, not a key; it is
+only enforced unique together with `embedding_model_id`.
 
 ```sql
 -- embedding_models: one row per (provider, model, dimensions) combination ever indexed with.
--- code_documents.embedding_model is a foreign key into it - this is what stops vectors from two
--- different embedding spaces from ever being compared against each other.
+-- code_documents.embedding_model_id is a numeric foreign key into it - this is what stops vectors
+-- from two different embedding spaces from ever being compared against each other.
 CREATE TABLE embedding_models (
-    id text PRIMARY KEY, provider text, model text, dimensions integer, normalized boolean,
-    configuration jsonb, created_at timestamptz
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    provider text, model text, dimensions integer, normalized boolean,
+    configuration jsonb, created_at timestamptz,
+    UNIQUE (provider, model, dimensions)
 );
 
 CREATE TABLE code_documents (
-    id text, embedding_model text REFERENCES embedding_models (id),
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id text, embedding_model_id bigint REFERENCES embedding_models (id),
     schema_version text, kind text, language text, project text,
     namespace text, type_name text, member text,
     source_file text, source_hash text, analyzed_at timestamptz,
@@ -268,7 +279,7 @@ CREATE TABLE code_documents (
     embedding vector,                 -- unconstrained: see "Why an unconstrained vector column"
     embedding_provider text, embedding_dimensions integer,
     metadata jsonb, indexed_at timestamptz,
-    PRIMARY KEY (id, embedding_model)
+    UNIQUE (document_id, embedding_model_id)
 );
 ```
 
@@ -276,8 +287,8 @@ CREATE TABLE code_documents (
 
 Different providers/models produce different dimensionalities, and this table intentionally
 supports more than one embedding model at a time (e.g. while migrating from one model to another).
-A fixed `vector(N)` column would make that impossible. `code_documents.embedding_model` (backed by
-`embedding_models`) is the mechanism that keeps vectors from different spaces from ever being
+A fixed `vector(N)` column would make that impossible. `code_documents.embedding_model_id` (backed
+by `embedding_models`) is the mechanism that keeps vectors from different spaces from ever being
 compared - **never mix vectors from two different models/providers/dimensions.**
 
 ### pgvector indexing strategy
@@ -296,13 +307,14 @@ instead of the bare column:
 ```sql
 CREATE INDEX ix_code_documents_embedding_hnsw
     ON code_documents USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
-    WHERE embedding_model = '<embedding_model id, e.g. openaicompatible:bge-m3:1024d>';
+    WHERE embedding_model_id = <embedding_models.id, e.g. 3>;
 ```
 
-Replace `1024` with that `embedding_model`'s actual `dimensions` (see the `embedding_models` table).
-Because this is an *expression* index, a query only uses it when its `ORDER BY`/`WHERE` reference the
-identical expression - `embedding::vector(1024) <=> '[...]'::vector(1024)`, not the bare `embedding`
-column - alongside the same `embedding_model` filter used above.
+Replace `1024` with that model's actual `dimensions`, and the `embedding_model_id` value with its
+numeric id (see the `embedding_models` table). Because this is an *expression* index, a query only
+uses it when its `ORDER BY`/`WHERE` reference the identical expression -
+`embedding::vector(1024) <=> '[...]'::vector(1024)`, not the bare `embedding` column - alongside the
+same `embedding_model_id` filter used above.
 
 Cosine distance (`vector_cosine_ops` / the `<=>` operator) is used throughout, matching how most
 current embedding models are meant to be compared; adjust only if a specific model's documentation
@@ -314,10 +326,10 @@ This CLI does not implement retrieval - that's the future RAG API's job - but th
 will run can be used to sanity-check that an index looks right after indexing:
 
 ```sql
-SELECT id, embedding_text, metadata,
+SELECT document_id, embedding_text, metadata,
        1 - (embedding <=> '[...]'::vector) AS similarity
 FROM code_documents
-WHERE embedding_model = '<embedding_model id>'
+WHERE embedding_model_id = <embedding_models.id>
 ORDER BY embedding <=> '[...]'::vector
 LIMIT 10;
 ```
@@ -335,41 +347,57 @@ JsonlSemanticDocumentReader   (Input/)      streaming IAsyncEnumerable<...>, one
         v
 SemanticIndexer               (Indexing/)   batches, change detection, orchestration only
         v
-IEmbeddingGenerator            (Embeddings/) OpenAI | OpenAICompatible | Local, behind one interface
+IEmbeddingGenerator            (Embeddings.*) OpenAI | OpenAICompatible | Ollama | Local, one interface
         v
-ICodeDocumentRepository        (Persistence/) Npgsql + pgvector, no ORM, batched upserts
+ICodeDocumentRepository        (Persistence/) Dapper + pgvector, batched-transaction upserts
 ```
 
-Responsibilities are kept separate on purpose:
+Each embedding provider is its own class library, behind the single `IEmbeddingGenerator`
+interface (in `CodeSemanticIndexer.Embeddings.Abstractions`) so the rest of the app never depends
+on a concrete provider:
+
+- `CodeSemanticIndexer.Embeddings.Abstractions` - `IEmbeddingGenerator`, `EmbeddingOptions`,
+  `IEmbeddingProviderFactory` (the seam every provider module plugs into), shared HTTP retry policy.
+- `CodeSemanticIndexer.Embeddings.OpenAI` - the OpenAI API and any generic OpenAI-compatible HTTP
+  server (text-embeddings-inference, vLLM, LM Studio, ...), sharing one retry/parsing base class.
+- `CodeSemanticIndexer.Embeddings.Ollama` - a native Ollama client (`POST /api/embed`), independent
+  of the OpenAI wire format.
+- `CodeSemanticIndexer.Embeddings.Local` - in-process ONNX Runtime inference, fully offline.
+
+Which one runs is decided at startup by `EmbeddingGeneratorResolver`
+(`src/CodeSemanticIndexer/Embeddings/`), matching `Embeddings:Provider` against every registered
+`IEmbeddingProviderFactory` - adding a provider module never requires changing the resolver.
+
+Responsibilities inside the main `CodeSemanticIndexer` project are kept separate on purpose:
 
 - `Cli/` - argument parsing only.
-- `Configuration/` - strongly-typed, validated options (`EmbeddingOptions`, `IndexingOptions`).
+- `Configuration/` - strongly-typed `IndexingOptions` (embedding options live in `Embeddings.Abstractions`).
 - `Input/` - JSONL streaming + minimal document envelope (`SemanticDocument`). Tolerant of schema
   evolution: only `id`/`kind`/`project` are hard-required; everything else, including document
   kinds not yet invented, rides along in `RawDocument` (the original parsed JSON) rather than being
   hand-modeled field by field.
-- `Embeddings/` - `IEmbeddingGenerator` is the only thing the rest of the app depends on. HTTP
-  retry/backoff/dimension-validation logic lives once, in `Embeddings/Http/OpenAiStyleEmbeddingGenerator`,
-  shared by the OpenAI and OpenAI-compatible providers; nothing outside `Embeddings/` talks HTTP.
-- `Persistence/` - all SQL lives here. No ORM; `Npgsql` + `NpgsqlBatch` directly.
-- `Migrations/` - plain, versioned `.sql` files + a small runner that tracks what's applied.
+- `Persistence/` - all SQL lives here, via [Dapper](https://github.com/DapperLib/Dapper). No ORM.
+- `Migrations/` - [FluentMigrator](https://fluentmigrator.github.io/) migration classes plus a thin
+  `DatabaseMigrator` wrapper; FluentMigrator itself tracks what has been applied.
 - `Indexing/` - `SemanticIndexer` is pure orchestration: it sequences the pieces above and applies
   the skip-empty / skip-unchanged / batch-size policies; it contains no I/O logic of its own.
-- `Program.cs` - composition root + CLI/console glue only (wiring, the run header/summary, exit-code
-  mapping). No business logic.
+- `Program.cs` - composition root: builds a `Microsoft.Extensions.DependencyInjection` container
+  (registering every provider module, the repository, migrations), then CLI/console glue (wiring,
+  the run header/summary, exit-code mapping). No business logic.
 
 ## Change detection
 
 Each document's `embeddingText` is hashed (SHA-256, hex) into `embedding_text_hash`. Before
 generating an embedding for a document, the indexer checks whether a row already exists for
-`(id, embedding_model)` with the same hash; if so, the document is skipped entirely - no embedding
-call, no database write. This is what makes re-running the same (or a mostly-unchanged)
+`(document_id, embedding_model_id)` with the same hash; if so, the document is skipped entirely -
+no embedding call, no database write. This is what makes re-running the same (or a mostly-unchanged)
 `semantic-ir.jsonl` file cheap and idempotent (`Indexing:SkipUnchanged`, default `true`).
 
-`embedding_model` only becomes known immediately if `Embeddings:Dimensions` is configured - setting
-it (as all the examples above do) is recommended, since it lets change detection kick in from the
-very first batch. If left `null`, the first batch's documents are always embedded (to observe the
-model's actual dimensionality), and every batch after that benefits from change detection.
+`embedding_model_id` only becomes known immediately if `Embeddings:Dimensions` is configured -
+setting it (as all the examples above do) is recommended, since it lets change detection kick in
+from the very first batch. If left `null`, the first batch's documents are always embedded (to
+observe the model's actual dimensionality), and every batch after that benefits from change
+detection.
 
 Dimension mismatches are never silently handled: if a provider/model ever returns a different
 dimensionality than expected, the run fails immediately with a clear error - vectors are never
@@ -402,6 +430,14 @@ profile, for exercising the `OpenAICompatible` provider without any cloud depend
 
 ```bash
 docker compose --profile embeddings up -d   # serves BAAI/bge-m3 on localhost:8080
+```
+
+An optional local Ollama server is available the same way, for exercising the native `Ollama`
+provider:
+
+```bash
+docker compose --profile ollama up -d                                    # localhost:11434
+docker exec code-semantic-indexer-ollama ollama pull bge-m3
 ```
 
 ## Future RAG API

@@ -43,6 +43,19 @@ services:
     volumes:
       - code-semantic-indexer-embeddings-cache:/data
 
+  # Optional: a local Ollama server, for exercising the native Ollama provider without any cloud
+  # dependency. Disabled by default - start it explicitly with: docker compose --profile ollama up -d
+  # Pull a model once the container is up, e.g.: docker exec code-semantic-indexer-ollama ollama pull bge-m3
+  ollama:
+    image: ollama/ollama:latest
+    container_name: code-semantic-indexer-ollama
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - code-semantic-indexer-ollama-data:/root/.ollama
+
 volumes:
   code-semantic-indexer-pgdata:
   code-semantic-indexer-embeddings-cache:
+  code-semantic-indexer-ollama-data:

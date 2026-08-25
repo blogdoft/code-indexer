@@ -2,7 +2,9 @@ namespace CodeSemanticIndexer;
 
 /// <summary>
 /// Base type for well-understood, expected failures that Program.cs maps to a specific
-/// <see cref="ExitCode"/> instead of an unhandled-exception stack trace.
+/// <see cref="ExitCode"/> instead of an unhandled-exception stack trace. Lives in this assembly
+/// (rather than the main CLI project) because every embedding provider module needs to throw
+/// <see cref="ConfigurationValidationException"/>, and modules only ever depend on this one.
 /// </summary>
 public abstract class CodeSemanticIndexerException : Exception
 {
@@ -21,34 +23,11 @@ public abstract class CodeSemanticIndexerException : Exception
     public int ExitCode { get; }
 }
 
+/// <summary>Configuration was missing, contradictory, or referenced an unknown embedding provider.</summary>
 public sealed class ConfigurationValidationException : CodeSemanticIndexerException
 {
     public ConfigurationValidationException(string message)
         : base(message, CodeSemanticIndexer.ExitCode.ConfigurationError)
-    {
-    }
-}
-
-public sealed class InputFileNotFoundException : CodeSemanticIndexerException
-{
-    public InputFileNotFoundException(string path)
-        : base($"Input file not found: '{path}'.", CodeSemanticIndexer.ExitCode.InputFileNotFound)
-    {
-    }
-}
-
-public sealed class InvalidInputFileException : CodeSemanticIndexerException
-{
-    public InvalidInputFileException(string message)
-        : base(message, CodeSemanticIndexer.ExitCode.InvalidInputFile)
-    {
-    }
-}
-
-public sealed class DatabaseUnavailableException : CodeSemanticIndexerException
-{
-    public DatabaseUnavailableException(string message, Exception inner)
-        : base(message, CodeSemanticIndexer.ExitCode.DatabaseError, inner)
     {
     }
 }

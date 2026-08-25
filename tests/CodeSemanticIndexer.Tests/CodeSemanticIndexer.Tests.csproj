@@ -23,6 +23,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeSemanticIndexer\CodeSemanticIndexer.csproj" />
+    <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.Abstractions\CodeSemanticIndexer.Embeddings.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.OpenAI\CodeSemanticIndexer.Embeddings.OpenAI.csproj" />
+    <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.Ollama\CodeSemanticIndexer.Embeddings.Ollama.csproj" />
+    <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.Local\CodeSemanticIndexer.Embeddings.Local.csproj" />
   </ItemGroup>
 
 </Project>

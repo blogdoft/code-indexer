@@ -46,7 +46,7 @@ public sealed class SemanticIndexer
 
         await _repository.EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
-        string? embeddingModelId = null;
+        long? embeddingModelId = null;
         if (_embeddingOptions.Dimensions is { } configuredDimensions)
         {
             embeddingModelId = await RegisterEmbeddingModelAsync(configuredDimensions, cancellationToken).ConfigureAwait(false);
@@ -99,9 +99,9 @@ public sealed class SemanticIndexer
         throw new InvalidInputFileException(error.Message);
     }
 
-    private async Task<string?> ProcessBatchAsync(
+    private async Task<long?> ProcessBatchAsync(
         List<SemanticDocument> batch,
-        string? embeddingModelId,
+        long? embeddingModelId,
         IndexingResult result,
         CancellationToken cancellationToken)
     {
@@ -148,10 +148,11 @@ public sealed class SemanticIndexer
                 throw;
             }
 
-            embeddingModelId = await EnsureModelRegisteredAsync(embeddingModelId, embeddings[0].Dimensions, result, cancellationToken)
+            var registeredModelId = await EnsureModelRegisteredAsync(embeddingModelId, embeddings[0].Dimensions, result, cancellationToken)
                 .ConfigureAwait(false);
+            embeddingModelId = registeredModelId;
 
-            AppendRecords(records, chunk, embeddings, hashes, embeddingModelId, result);
+            AppendRecords(records, chunk, embeddings, hashes, registeredModelId, result);
         }
 
         if (records.Count > 0)
@@ -198,7 +199,7 @@ public sealed class SemanticIndexer
     private async Task<List<SemanticDocument>> FilterUnchangedAsync(
         List<SemanticDocument> candidates,
         Dictionary<string, string> hashes,
-        string? embeddingModelId,
+        long? embeddingModelId,
         IndexingResult result,
         CancellationToken cancellationToken)
     {
@@ -208,7 +209,7 @@ public sealed class SemanticIndexer
         }
 
         var existing = await _repository
-            .GetExistingEmbeddingTextHashesAsync(candidates.Select(d => d.Id).ToArray(), embeddingModelId, cancellationToken)
+            .GetExistingEmbeddingTextHashesAsync(candidates.Select(d => d.Id).ToArray(), embeddingModelId.Value, cancellationToken)
             .ConfigureAwait(false);
 
         var mustEmbed = new List<SemanticDocument>(candidates.Count);
@@ -226,12 +227,12 @@ public sealed class SemanticIndexer
         return mustEmbed;
     }
 
-    private async Task<string> EnsureModelRegisteredAsync(
-        string? embeddingModelId, int observedDimensions, IndexingResult result, CancellationToken cancellationToken)
+    private async Task<long> EnsureModelRegisteredAsync(
+        long? embeddingModelId, int observedDimensions, IndexingResult result, CancellationToken cancellationToken)
     {
         if (embeddingModelId is not null)
         {
-            return embeddingModelId;
+            return embeddingModelId.Value;
         }
 
         var registered = await RegisterEmbeddingModelAsync(observedDimensions, cancellationToken).ConfigureAwait(false);
@@ -240,21 +241,17 @@ public sealed class SemanticIndexer
         return registered;
     }
 
-    private async Task<string> RegisterEmbeddingModelAsync(int dimensions, CancellationToken cancellationToken)
-    {
-        var id = EmbeddingModelInfo.ComputeId(_embeddingGenerator.Provider, _embeddingGenerator.Model, dimensions);
-        await _repository.EnsureEmbeddingModelAsync(
-            new EmbeddingModelInfo(id, _embeddingGenerator.Provider, _embeddingGenerator.Model, dimensions, _embeddingOptions.Normalize),
-            cancellationToken).ConfigureAwait(false);
-        return id;
-    }
+    private Task<long> RegisterEmbeddingModelAsync(int dimensions, CancellationToken cancellationToken) =>
+        _repository.EnsureEmbeddingModelAsync(
+            new EmbeddingModelInfo(_embeddingGenerator.Provider, _embeddingGenerator.Model, dimensions, _embeddingOptions.Normalize),
+            cancellationToken);
 
     private void AppendRecords(
         List<CodeDocumentRecord> records,
         List<SemanticDocument> chunk,
         IReadOnlyList<EmbeddingResult> embeddings,
         Dictionary<string, string> hashes,
-        string embeddingModelId,
+        long embeddingModelId,
         IndexingResult result)
     {
         var indexedAt = DateTimeOffset.UtcNow;
@@ -266,7 +263,7 @@ public sealed class SemanticIndexer
             result.EmbeddingsGenerated++;
 
             records.Add(new CodeDocumentRecord(
-                Id: doc.Id,
+                DocumentId: doc.Id,
                 EmbeddingModelId: embeddingModelId,
                 SchemaVersion: doc.SchemaVersion,
                 Kind: doc.Kind,

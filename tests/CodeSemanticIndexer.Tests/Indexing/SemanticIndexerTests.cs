@@ -21,7 +21,7 @@ public class SemanticIndexerTests
     public SemanticIndexerTests()
     {
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, string>());
     }
 
@@ -89,7 +89,7 @@ public class SemanticIndexerTests
         using var file = new TempFile(SampleDocuments.TypeDocument);
         var existingHash = EmbeddingTextHasher.Hash("Entity kind: type.\n\nType: MyApp.Services.OrderService");
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, string> { ["T:MyApp.Services.OrderService"] = existingHash });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -105,7 +105,7 @@ public class SemanticIndexerTests
     {
         using var file = new TempFile(SampleDocuments.TypeDocument);
         _repository
-            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .GetExistingEmbeddingTextHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, string> { ["T:MyApp.Services.OrderService"] = "stale-hash" });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -123,7 +123,7 @@ public class SemanticIndexerTests
         await CreateIndexer(options).RunAsync(file.Path);
 
         await _repository.DidNotReceive().GetExistingEmbeddingTextHashesAsync(
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class SemanticIndexerTests
         await CreateIndexer().RunAsync(file.Path);
 
         captured.ShouldNotBeNull();
-        captured!.Id.ShouldBe("T:MyApp.Services.OrderService");
+        captured!.DocumentId.ShouldBe("T:MyApp.Services.OrderService");
         captured.Kind.ShouldBe("type");
         captured.Project.ShouldBe("MyApp.Services");
         captured.TypeName.ShouldBe("MyApp.Services.OrderService");
