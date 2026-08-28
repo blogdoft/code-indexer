@@ -8,13 +8,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="coverlet.collector" Version="6.0.2" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
-    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="Shouldly" Version="4.2.1" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="NSubstitute" Version="5.3.0" />
-    <PackageReference Include="Testcontainers.PostgreSql" Version="4.0.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.0" />
+    <PackageReference Include="Roslynator.CodeFixes" Version="5.0.0" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" Version="5.0.0" />
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.33.0.1635" />
+    <PackageReference Include="StyleCop.Analyzers" Version="1.1.118" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,6 +35,10 @@
     <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.OpenAI\CodeSemanticIndexer.Embeddings.OpenAI.csproj" />
     <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.Ollama\CodeSemanticIndexer.Embeddings.Ollama.csproj" />
     <ProjectReference Include="..\..\src\CodeSemanticIndexer.Embeddings.Local\CodeSemanticIndexer.Embeddings.Local.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="..\..\stylecop.json" />
   </ItemGroup>
 
 </Project>

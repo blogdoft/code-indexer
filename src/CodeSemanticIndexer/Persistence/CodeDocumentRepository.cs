@@ -87,18 +87,18 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
         // The "vector" extension may not have existed yet when this data source's connections
         // first resolved the server's type catalog (e.g. on a brand-new database). Reload it so
         // the "vector" CLR<->PG type mapping registered by UseVector() actually resolves.
-        await _dataSource.ReloadTypesAsync(cancellationToken).ConfigureAwait(false);
+        await _dataSource.ReloadTypesAsync(cancellationToken);
     }
 
     public async Task<long> EnsureEmbeddingModelAsync(EmbeddingModelInfo model, CancellationToken cancellationToken = default)
     {
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
 
         var (id, inserted) = await ExecuteAsync(() => connection.QuerySingleAsync<(long Id, bool Inserted)>(
             new CommandDefinition(
                 EnsureEmbeddingModelSql,
-                new { model.Provider, model.Model, model.Dimensions, model.Normalized },
-                cancellationToken: cancellationToken))).ConfigureAwait(false);
+                new { model.provider, model.model, model.dimensions, model.normalized },
+                cancellationToken: cancellationToken)));
 
         if (inserted)
         {
@@ -110,8 +110,8 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             // both required for pgvector's HNSW to accept the otherwise-unconstrained column. See
             // README.md "pgvector indexing strategy".
             await ExecuteAsync(() => connection.ExecuteAsync(
-                new CommandDefinition(BuildEmbeddingHnswIndexSql(id, model.Dimensions), cancellationToken: cancellationToken)))
-                .ConfigureAwait(false);
+                new CommandDefinition(BuildEmbeddingHnswIndexSql(id, model.dimensions), cancellationToken: cancellationToken)))
+                ;
         }
 
         return id;
@@ -134,13 +134,13 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             return new Dictionary<string, ExistingDocumentHash>();
         }
 
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
 
         var rows = await ExecuteAsync(() => connection.QueryAsync<(string DocumentId, string EmbeddingTextHash, string? SourceHash)>(
             new CommandDefinition(
                 GetExistingHashesSql,
                 new { EmbeddingModelId = embeddingModelId, DocumentIds = documentIds.ToArray() },
-                cancellationToken: cancellationToken))).ConfigureAwait(false);
+                cancellationToken: cancellationToken)));
 
         return rows.ToDictionary(row => row.DocumentId, row => new ExistingDocumentHash(row.EmbeddingTextHash, row.SourceHash));
     }
@@ -154,8 +154,8 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             return;
         }
 
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         try
         {
@@ -163,46 +163,46 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
             {
                 await ExecuteAsync(() => connection.ExecuteAsync(
                     new CommandDefinition(UpsertSql, ToUpsertParameters(record), transaction, cancellationToken: cancellationToken)))
-                    .ConfigureAwait(false);
+                    ;
             }
 
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.RollbackAsync(cancellationToken);
             throw;
         }
     }
 
     private static object ToUpsertParameters(CodeDocumentRecord record) => new
     {
-        record.DocumentId,
-        record.EmbeddingModelId,
-        record.SchemaVersion,
-        record.Kind,
-        record.Language,
-        record.ProjectId,
-        record.Namespace,
-        record.TypeName,
-        record.Member,
-        record.SourceFile,
-        record.SourceHash,
-        record.AnalyzedAt,
-        record.EmbeddingText,
-        record.EmbeddingTextHash,
-        Embedding = new Vector(record.Embedding),
-        record.EmbeddingProvider,
-        record.EmbeddingDimensions,
-        Metadata = record.MetadataJson,
-        record.IndexedAt,
+        record.documentId,
+        record.embeddingModelId,
+        record.schemaVersion,
+        record.kind,
+        record.language,
+        record.projectId,
+        record.@namespace,
+        record.typeName,
+        record.member,
+        record.sourceFile,
+        record.sourceHash,
+        record.analyzedAt,
+        record.embeddingText,
+        record.embeddingTextHash,
+        Embedding = new Vector(record.embedding),
+        record.embeddingProvider,
+        record.embeddingDimensions,
+        Metadata = record.metadataJson,
+        record.indexedAt,
     };
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            return await _dataSource.OpenConnectionAsync(cancellationToken);
         }
         catch (NpgsqlException ex)
         {
@@ -214,7 +214,7 @@ public sealed class CodeDocumentRepository : ICodeDocumentRepository
     {
         try
         {
-            return await action().ConfigureAwait(false);
+            return await action();
         }
         catch (NpgsqlException ex)
         {

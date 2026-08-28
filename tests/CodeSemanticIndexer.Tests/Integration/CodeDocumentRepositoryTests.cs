@@ -3,7 +3,6 @@ using CodeSemanticIndexer.Migrations;
 using CodeSemanticIndexer.Persistence;
 using FluentMigrator.Runner;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
 using Testcontainers.PostgreSql;
@@ -62,25 +61,25 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
 
     private CodeDocumentRecord SampleRecord(string documentId, long embeddingModelId, float[] vector, string embeddingText = "hello world") =>
         new(
-            DocumentId: documentId,
-            EmbeddingModelId: embeddingModelId,
-            SchemaVersion: "1.0",
-            Kind: "type",
-            Language: "csharp",
-            ProjectId: _projectId,
-            Namespace: "MyApp.Services",
-            TypeName: "MyApp.Services.OrderService",
-            Member: null,
-            SourceFile: "src/OrderService.cs",
-            SourceHash: "abc123",
-            AnalyzedAt: DateTimeOffset.Parse("2026-08-24T10:30:00Z"),
-            EmbeddingText: embeddingText,
-            EmbeddingTextHash: EmbeddingTextHasher.Hash(embeddingText),
-            Embedding: vector,
-            EmbeddingProvider: "Fake",
-            EmbeddingDimensions: vector.Length,
-            MetadataJson: """{"id":"T:X","kind":"type","project":"P"}""",
-            IndexedAt: DateTimeOffset.UtcNow);
+            documentId: documentId,
+            embeddingModelId: embeddingModelId,
+            schemaVersion: "1.0",
+            kind: "type",
+            language: "csharp",
+            projectId: _projectId,
+            @namespace: "MyApp.Services",
+            typeName: "MyApp.Services.OrderService",
+            member: null,
+            sourceFile: "src/OrderService.cs",
+            sourceHash: "abc123",
+            analyzedAt: DateTimeOffset.Parse("2026-08-24T10:30:00Z"),
+            embeddingText: embeddingText,
+            embeddingTextHash: EmbeddingTextHasher.Hash(embeddingText),
+            embedding: vector,
+            embeddingProvider: "Fake",
+            embeddingDimensions: vector.Length,
+            metadataJson: """{"id":"T:X","kind":"type","project":"P"}""",
+            indexedAt: DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task Should_CreateVectorExtensionAndTables_When_EnsureSchemaRuns()
@@ -253,7 +252,7 @@ public sealed class CodeDocumentRepositoryTests : IAsyncLifetime
 
         hashes.ContainsKey("T:X").ShouldBeTrue();
         hashes.ContainsKey("T:Unknown").ShouldBeFalse();
-        hashes["T:X"].EmbeddingTextHash.ShouldBe(EmbeddingTextHasher.Hash("hello world"));
-        hashes["T:X"].SourceHash.ShouldBe("abc123");
+        hashes["T:X"].embeddingTextHash.ShouldBe(EmbeddingTextHasher.Hash("hello world"));
+        hashes["T:X"].sourceHash.ShouldBe("abc123");
     }
 }

@@ -1,4 +1,3 @@
-using CodeSemanticIndexer;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings;
 using NSubstitute;
@@ -46,7 +45,7 @@ public class EmbeddingGeneratorResolverTests
     {
         var factory = FakeFactory("OpenAI");
         var resolver = new EmbeddingGeneratorResolver([factory], Substitute.For<IServiceProvider>());
-        var options = new EmbeddingOptions { Provider = "OpenAI", Model = "" };
+        var options = new EmbeddingOptions { Provider = "OpenAI", Model = string.Empty };
 
         Should.Throw<ConfigurationValidationException>(() => resolver.Resolve(options));
         factory.DidNotReceive().Validate(Arg.Any<EmbeddingOptions>());

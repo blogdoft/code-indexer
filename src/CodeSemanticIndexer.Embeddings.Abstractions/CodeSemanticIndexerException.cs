@@ -20,6 +20,18 @@ public abstract class CodeSemanticIndexerException : Exception
         ExitCode = exitCode;
     }
 
+    public CodeSemanticIndexerException() : base()
+    {
+    }
+
+    public CodeSemanticIndexerException(string? message) : base(message)
+    {
+    }
+
+    public CodeSemanticIndexerException(string? message, Exception? innerException) : base(message, innerException)
+    {
+    }
+
     public int ExitCode { get; }
 }
 
@@ -28,6 +40,14 @@ public sealed class ConfigurationValidationException : CodeSemanticIndexerExcept
 {
     public ConfigurationValidationException(string message)
         : base(message, CodeSemanticIndexer.ExitCode.ConfigurationError)
+    {
+    }
+
+    private ConfigurationValidationException(string message, int exitCode) : base(message, exitCode)
+    {
+    }
+
+    private ConfigurationValidationException(string message, int exitCode, Exception innerException) : base(message, exitCode, innerException)
     {
     }
 }

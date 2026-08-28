@@ -1,6 +1,6 @@
-using System.Text.Json;
 using CodeSemanticIndexer.Indexing;
 using Shouldly;
+using System.Text.Json;
 
 namespace CodeSemanticIndexer.Tests.Indexing;
 

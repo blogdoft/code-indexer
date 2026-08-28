@@ -7,7 +7,7 @@ namespace CodeSemanticIndexer.Persistence;
 /// provider/model/dimensions/normalization to get meaningful results.
 /// </summary>
 public sealed record EmbeddingModelInfo(
-    string Provider,
-    string Model,
-    int Dimensions,
-    bool Normalized);
+    string provider,
+    string model,
+    int dimensions,
+    bool normalized);

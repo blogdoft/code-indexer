@@ -1,5 +1,5 @@
-using System.Net;
 using Microsoft.Extensions.Logging;
+using System.Net;
 
 namespace CodeSemanticIndexer.Embeddings.Http;
 
@@ -49,7 +49,7 @@ public sealed class HttpRetryPolicy
             "Embedding request to provider '{Provider}' failed ({Reason}); retrying in {Delay} (attempt {Attempt}/{MaxRetries}).",
             _providerName, reason, delay, attempt + 1, _maxRetries);
 
-        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(delay, cancellationToken);
         return true;
     }
 

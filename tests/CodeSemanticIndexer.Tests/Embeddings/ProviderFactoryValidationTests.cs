@@ -1,4 +1,3 @@
-using CodeSemanticIndexer;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings.Local;
 using CodeSemanticIndexer.Embeddings.Ollama;

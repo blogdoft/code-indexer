@@ -1,4 +1,3 @@
-using CodeSemanticIndexer;
 using CodeSemanticIndexer.Configuration;
 using Shouldly;
 
@@ -40,7 +39,7 @@ public class EmbeddingOptionsValidatorTests
     public void Should_Throw_When_ProviderIsMissing()
     {
         var options = ValidOptions();
-        options.Provider = "";
+        options.Provider = string.Empty;
 
         Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }
@@ -49,7 +48,7 @@ public class EmbeddingOptionsValidatorTests
     public void Should_Throw_When_ModelIsMissing()
     {
         var options = ValidOptions();
-        options.Model = "";
+        options.Model = string.Empty;
 
         Should.Throw<ConfigurationValidationException>(() => EmbeddingOptionsValidator.Validate(options, KnownProviders));
     }

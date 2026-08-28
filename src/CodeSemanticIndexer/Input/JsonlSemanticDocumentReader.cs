@@ -1,6 +1,6 @@
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 
 namespace CodeSemanticIndexer.Input;
 
@@ -46,11 +46,7 @@ public sealed class JsonlSemanticDocumentReader : ISemanticDocumentReader
                 string? line;
                 try
                 {
-                    line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
+                    line = await reader.ReadLineAsync(cancellationToken);
                 }
                 catch (IOException ex)
                 {

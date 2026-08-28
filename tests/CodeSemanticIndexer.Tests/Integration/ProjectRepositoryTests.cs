@@ -78,7 +78,7 @@ public sealed class ProjectRepositoryTests : IAsyncLifetime
 
         var projects = await _repository.ListProjectsAsync();
 
-        projects.Select(p => p.Name).ShouldBe(["Alpha", "Zeta"]);
+        projects.Select(p => p.name).ShouldBe(["Alpha", "Zeta"]);
     }
 
     [Fact]

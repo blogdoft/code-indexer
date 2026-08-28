@@ -19,6 +19,14 @@ public class EmbeddingGenerationException : CodeSemanticIndexerException
         WasTransient = wasTransient;
     }
 
+    protected EmbeddingGenerationException(string message, int exitCode) : base(message, exitCode)
+    {
+    }
+
+    protected EmbeddingGenerationException(string message, int exitCode, Exception innerException) : base(message, exitCode, innerException)
+    {
+    }
+
     public bool WasTransient { get; }
 }
 
@@ -32,6 +40,14 @@ public sealed class EmbeddingDimensionMismatchException : CodeSemanticIndexerExc
         : base(
             $"Embedding dimension mismatch for provider '{provider}', model '{model}': expected {expected}, got {actual}.",
             CodeSemanticIndexer.ExitCode.EmbeddingDimensionMismatch)
+    {
+    }
+
+    private EmbeddingDimensionMismatchException(string message, int exitCode) : base(message, exitCode)
+    {
+    }
+
+    private EmbeddingDimensionMismatchException(string message, int exitCode, Exception innerException) : base(message, exitCode, innerException)
     {
     }
 }

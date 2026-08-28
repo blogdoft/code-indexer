@@ -41,16 +41,16 @@ public sealed class ProjectRepository : IProjectRepository
 
     public async Task<long> EnsureProjectAsync(string name, CancellationToken cancellationToken = default)
     {
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
 
         return await ExecuteAsync(() => connection.QuerySingleAsync<long>(
             new CommandDefinition(EnsureProjectSql, new { Name = name }, cancellationToken: cancellationToken)))
-            .ConfigureAwait(false);
+            ;
     }
 
     public async Task<IReadOnlyList<ProjectRecord>> ListProjectsAsync(CancellationToken cancellationToken = default)
     {
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
 
         // Queried as a tuple (mapped positionally by Dapper, not by column name/type) rather than
         // directly into ProjectRecord: Npgsql returns "timestamptz" as DateTime (Kind=Utc), which
@@ -58,7 +58,7 @@ public sealed class ProjectRepository : IProjectRepository
         // reader-type-based record materialization.
         var rows = await ExecuteAsync(() => connection.QueryAsync<(long Id, string Name, DateTime CreatedAt)>(
             new CommandDefinition(ListProjectsSql, cancellationToken: cancellationToken)))
-            .ConfigureAwait(false);
+            ;
 
         return rows.Select(row => new ProjectRecord(row.Id, row.Name, new DateTimeOffset(row.CreatedAt, TimeSpan.Zero))).ToList();
     }
@@ -67,7 +67,7 @@ public sealed class ProjectRepository : IProjectRepository
     {
         try
         {
-            return await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            return await _dataSource.OpenConnectionAsync(cancellationToken);
         }
         catch (NpgsqlException ex)
         {
@@ -79,7 +79,7 @@ public sealed class ProjectRepository : IProjectRepository
     {
         try
         {
-            return await action().ConfigureAwait(false);
+            return await action();
         }
         catch (NpgsqlException ex)
         {

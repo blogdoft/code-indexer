@@ -1,9 +1,9 @@
-using System.Net;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings;
 using CodeSemanticIndexer.Embeddings.Ollama;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using System.Net;
 
 namespace CodeSemanticIndexer.Tests.Embeddings.Http;
 
@@ -41,8 +41,8 @@ public class OllamaEmbeddingGeneratorTests
         var results = await generator.GenerateAsync(["hello", "world"]);
 
         results.Count.ShouldBe(2);
-        results[0].Vector.ToArray().ShouldBe([0.1f, 0.2f]);
-        results[1].Vector.ToArray().ShouldBe([0.3f, 0.4f]);
+        results[0].vector.ToArray().ShouldBe([0.1f, 0.2f]);
+        results[1].vector.ToArray().ShouldBe([0.3f, 0.4f]);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class OllamaEmbeddingGeneratorTests
         var results = await generator.GenerateAsync(["hello"]);
 
         handler.RequestCount.ShouldBe(2);
-        results[0].Vector.ToArray().ShouldBe([1f, 2f]);
+        results[0].vector.ToArray().ShouldBe([1f, 2f]);
     }
 
     [Fact]

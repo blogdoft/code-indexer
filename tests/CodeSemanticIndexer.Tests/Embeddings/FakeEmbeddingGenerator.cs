@@ -1,6 +1,6 @@
+using CodeSemanticIndexer.Embeddings;
 using System.Security.Cryptography;
 using System.Text;
-using CodeSemanticIndexer.Embeddings;
 
 namespace CodeSemanticIndexer.Tests.Embeddings;
 

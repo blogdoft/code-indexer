@@ -1,9 +1,9 @@
-using System.Net;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings;
 using CodeSemanticIndexer.Embeddings.OpenAICompatible;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using System.Net;
 
 namespace CodeSemanticIndexer.Tests.Embeddings.Http;
 
@@ -32,8 +32,8 @@ public class OpenAiCompatibleEmbeddingGeneratorTests
         var results = await generator.GenerateAsync(["hello"]);
 
         results.Count.ShouldBe(1);
-        results[0].Dimensions.ShouldBe(3);
-        results[0].Vector.ToArray().ShouldBe([0.1f, 0.2f, 0.3f]);
+        results[0].dimensions.ShouldBe(3);
+        results[0].vector.ToArray().ShouldBe([0.1f, 0.2f, 0.3f]);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class OpenAiCompatibleEmbeddingGeneratorTests
         var results = await generator.GenerateAsync(["hello"]);
 
         handler.RequestCount.ShouldBe(2);
-        results[0].Vector.ToArray().ShouldBe([1f, 2f]);
+        results[0].vector.ToArray().ShouldBe([1f, 2f]);
     }
 
     [Fact]

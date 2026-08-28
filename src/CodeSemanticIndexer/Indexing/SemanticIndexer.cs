@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings;
 using CodeSemanticIndexer.Input;
 using CodeSemanticIndexer.Persistence;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 
 namespace CodeSemanticIndexer.Indexing;
 
@@ -47,12 +47,12 @@ public sealed class SemanticIndexer
         var stopwatch = Stopwatch.StartNew();
         var result = new IndexingResult();
 
-        await _repository.EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+        await _repository.EnsureSchemaAsync(cancellationToken);
 
         long? embeddingModelId = null;
         if (_embeddingOptions.Dimensions is { } configuredDimensions)
         {
-            embeddingModelId = await RegisterEmbeddingModelAsync(configuredDimensions, cancellationToken).ConfigureAwait(false);
+            embeddingModelId = await RegisterEmbeddingModelAsync(configuredDimensions, cancellationToken);
             result.EmbeddingDimensions = configuredDimensions;
         }
 
@@ -76,14 +76,14 @@ public sealed class SemanticIndexer
 
             if (pending.Count >= _indexingOptions.BatchSize)
             {
-                embeddingModelId = await ProcessBatchAsync(pending, embeddingModelId, result, cancellationToken).ConfigureAwait(false);
+                embeddingModelId = await ProcessBatchAsync(pending, embeddingModelId, result, cancellationToken);
                 pending.Clear();
             }
         }
 
         if (pending.Count > 0)
         {
-            await ProcessBatchAsync(pending, embeddingModelId, result, cancellationToken).ConfigureAwait(false);
+            await ProcessBatchAsync(pending, embeddingModelId, result, cancellationToken);
         }
 
         result.Elapsed = stopwatch.Elapsed;
@@ -115,7 +115,7 @@ public sealed class SemanticIndexer
         }
 
         var hashes = candidates.ToDictionary(d => d.Id, d => EmbeddingTextHasher.Hash(d.EmbeddingText));
-        var mustEmbed = await FilterUnchangedAsync(candidates, hashes, embeddingModelId, result, cancellationToken).ConfigureAwait(false);
+        var mustEmbed = await FilterUnchangedAsync(candidates, hashes, embeddingModelId, result, cancellationToken);
         if (mustEmbed.Count == 0)
         {
             return embeddingModelId;
@@ -130,13 +130,7 @@ public sealed class SemanticIndexer
             {
                 embeddings = await _embeddingGenerator
                     .GenerateAsync(chunk.Select(d => d.EmbeddingText).ToArray(), cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (EmbeddingDimensionMismatchException)
-            {
-                // Always fatal: a dimension mismatch means the model changed under us or the
-                // configuration is wrong, and every subsequent document would fail identically.
-                throw;
+                    ;
             }
             catch (EmbeddingGenerationException ex)
             {
@@ -151,8 +145,8 @@ public sealed class SemanticIndexer
                 throw;
             }
 
-            var registeredModelId = await EnsureModelRegisteredAsync(embeddingModelId, embeddings[0].Dimensions, result, cancellationToken)
-                .ConfigureAwait(false);
+            var registeredModelId = await EnsureModelRegisteredAsync(embeddingModelId, embeddings[0].dimensions, result, cancellationToken)
+                ;
             embeddingModelId = registeredModelId;
 
             AppendRecords(records, chunk, embeddings, hashes, registeredModelId, result);
@@ -160,7 +154,7 @@ public sealed class SemanticIndexer
 
         if (records.Count > 0)
         {
-            await WriteBatchAsync(records, result, cancellationToken).ConfigureAwait(false);
+            await WriteBatchAsync(records, result, cancellationToken);
         }
 
         return embeddingModelId;
@@ -213,7 +207,7 @@ public sealed class SemanticIndexer
 
         var existing = await _repository
             .GetExistingDocumentHashesAsync(candidates.Select(d => d.Id).ToArray(), embeddingModelId.Value, cancellationToken)
-            .ConfigureAwait(false);
+            ;
 
         var mustEmbed = new List<SemanticDocument>(candidates.Count);
         foreach (var doc in candidates)
@@ -238,9 +232,9 @@ public sealed class SemanticIndexer
     /// from an analyzer that doesn't report one, or rows written before this column was populated).
     /// </summary>
     private static bool IsUnchanged(SemanticDocument doc, string computedEmbeddingTextHash, ExistingDocumentHash existing) =>
-        doc.SourceHash is not null && existing.SourceHash is not null
-            ? existing.SourceHash == doc.SourceHash
-            : existing.EmbeddingTextHash == computedEmbeddingTextHash;
+        doc.SourceHash is not null && existing.sourceHash is not null
+            ? existing.sourceHash == doc.SourceHash
+            : existing.embeddingTextHash == computedEmbeddingTextHash;
 
     private async Task<long> EnsureModelRegisteredAsync(
         long? embeddingModelId, int observedDimensions, IndexingResult result, CancellationToken cancellationToken)
@@ -250,7 +244,7 @@ public sealed class SemanticIndexer
             return embeddingModelId.Value;
         }
 
-        var registered = await RegisterEmbeddingModelAsync(observedDimensions, cancellationToken).ConfigureAwait(false);
+        var registered = await RegisterEmbeddingModelAsync(observedDimensions, cancellationToken);
         result.EmbeddingDimensions = observedDimensions;
         _logger.LogInformation("Observed embedding dimensions: {Dimensions}", observedDimensions);
         return registered;
@@ -278,25 +272,25 @@ public sealed class SemanticIndexer
             result.EmbeddingsGenerated++;
 
             records.Add(new CodeDocumentRecord(
-                DocumentId: doc.Id,
-                EmbeddingModelId: embeddingModelId,
-                SchemaVersion: doc.SchemaVersion,
-                Kind: doc.Kind,
-                Language: doc.Language,
-                ProjectId: _projectId,
-                Namespace: doc.Namespace,
-                TypeName: doc.TypeName,
-                Member: doc.Member,
-                SourceFile: doc.SourceFile,
-                SourceHash: doc.SourceHash,
-                AnalyzedAt: doc.AnalyzedAt,
-                EmbeddingText: doc.EmbeddingText,
-                EmbeddingTextHash: hashes[doc.Id],
-                Embedding: embedding.Vector,
-                EmbeddingProvider: embedding.Provider,
-                EmbeddingDimensions: embedding.Dimensions,
-                MetadataJson: MetadataJsonBuilder.Build(doc.RawDocument, _indexingOptions.StripEmbeddingTextFromMetadata),
-                IndexedAt: indexedAt));
+                documentId: doc.Id,
+                embeddingModelId: embeddingModelId,
+                schemaVersion: doc.SchemaVersion,
+                kind: doc.Kind,
+                language: doc.Language,
+                projectId: _projectId,
+                @namespace: doc.Namespace,
+                typeName: doc.TypeName,
+                member: doc.Member,
+                sourceFile: doc.SourceFile,
+                sourceHash: doc.SourceHash,
+                analyzedAt: doc.AnalyzedAt,
+                embeddingText: doc.EmbeddingText,
+                embeddingTextHash: hashes[doc.Id],
+                embedding: embedding.vector,
+                embeddingProvider: embedding.provider,
+                embeddingDimensions: embedding.dimensions,
+                metadataJson: MetadataJsonBuilder.Build(doc.RawDocument, _indexingOptions.StripEmbeddingTextFromMetadata),
+                indexedAt: indexedAt));
         }
     }
 
@@ -304,7 +298,7 @@ public sealed class SemanticIndexer
     {
         try
         {
-            await _repository.UpsertBatchAsync(records, cancellationToken).ConfigureAwait(false);
+            await _repository.UpsertBatchAsync(records, cancellationToken);
             result.DocumentsIndexed += records.Count;
         }
         catch (DatabaseUnavailableException ex)

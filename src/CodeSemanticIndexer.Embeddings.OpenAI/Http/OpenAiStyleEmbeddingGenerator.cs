@@ -1,6 +1,6 @@
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.Extensions.Logging;
 
 namespace CodeSemanticIndexer.Embeddings.Http;
 
@@ -61,7 +61,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
             {
                 response = await _httpClient
                     .PostAsJsonAsync("embeddings", request, cancellationToken)
-                    .ConfigureAwait(false);
+                    ;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -93,12 +93,12 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
             {
                 if (response.IsSuccessStatusCode)
                 {
-                    return await ParseResponseAsync(response, texts.Count, cancellationToken).ConfigureAwait(false);
+                    return await ParseResponseAsync(response, texts.Count, cancellationToken);
                 }
 
                 if (HttpRetryPolicy.IsTransientStatusCode(response.StatusCode))
                 {
-                    var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                    var body = await SafeReadBodyAsync(response, cancellationToken);
                     if (!await _retryPolicy.ShouldRetryAsync(attempt, $"HTTP {(int)response.StatusCode}: {body}", cancellationToken).ConfigureAwait(false))
                     {
                         throw new EmbeddingGenerationException(
@@ -111,7 +111,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
                 }
 
                 // Permanent failure (400/401/403/404/422/...): fail fast, never retried.
-                var errorMessage = await ExtractErrorMessageAsync(response, cancellationToken).ConfigureAwait(false);
+                var errorMessage = await ExtractErrorMessageAsync(response, cancellationToken);
                 throw new EmbeddingGenerationException(
                     $"Embedding provider '{Provider}' rejected the request with HTTP {(int)response.StatusCode}: {errorMessage}",
                     wasTransient: false);
@@ -127,7 +127,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
         {
             parsed = await response.Content
                 .ReadFromJsonAsync<OpenAiEmbeddingResponse>(cancellationToken)
-                .ConfigureAwait(false);
+                ;
         }
         catch (Exception ex)
         {
@@ -178,7 +178,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
 
     private static async Task<string> ExtractErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+        var body = await SafeReadBodyAsync(response, cancellationToken);
         try
         {
             var error = System.Text.Json.JsonSerializer.Deserialize<OpenAiErrorResponse>(body);
@@ -199,7 +199,7 @@ public abstract class OpenAiStyleEmbeddingGenerator : IEmbeddingGenerator
     {
         try
         {
-            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync(cancellationToken);
         }
         catch (Exception ex)
         {

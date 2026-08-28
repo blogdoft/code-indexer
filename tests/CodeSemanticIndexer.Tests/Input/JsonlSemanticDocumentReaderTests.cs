@@ -1,4 +1,3 @@
-using CodeSemanticIndexer;
 using CodeSemanticIndexer.Input;
 using CodeSemanticIndexer.Tests.TestData;
 using Microsoft.Extensions.Logging.Abstractions;

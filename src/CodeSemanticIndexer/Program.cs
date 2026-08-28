@@ -88,8 +88,8 @@ try
 
     if (cliOptions.Command == CliCommand.ListProjects)
     {
-        await projectRepository.EnsureSchemaAsync(cancellationSource.Token).ConfigureAwait(false);
-        var projects = await projectRepository.ListProjectsAsync(cancellationSource.Token).ConfigureAwait(false);
+        await projectRepository.EnsureSchemaAsync(cancellationSource.Token);
+        var projects = await projectRepository.ListProjectsAsync(cancellationSource.Token);
         PrintProjects(projects);
         return ExitCode.Success;
     }
@@ -99,17 +99,17 @@ try
         throw new InputFileNotFoundException(cliOptions.InputFile!);
     }
 
-    WarnOnUnexpectedExtension(cliOptions.InputFile!, logger);
+    WarnOnUnexpectedExtension(cliOptions.InputFile, logger);
 
     var embeddingGenerator = provider.GetRequiredService<EmbeddingGeneratorResolver>().Resolve(embeddingOptions);
     try
     {
-        await projectRepository.EnsureSchemaAsync(cancellationSource.Token).ConfigureAwait(false);
+        await projectRepository.EnsureSchemaAsync(cancellationSource.Token);
 
-        var projectName = ResolveProjectName(cliOptions.ProjectName, cliOptions.InputFile!);
-        var projectId = await projectRepository.EnsureProjectAsync(projectName, cancellationSource.Token).ConfigureAwait(false);
+        var projectName = ResolveProjectName(cliOptions.ProjectName, cliOptions.InputFile);
+        var projectId = await projectRepository.EnsureProjectAsync(projectName, cancellationSource.Token);
 
-        PrintRunHeader(cliOptions.InputFile!, embeddingOptions, connectionString, projectName);
+        PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString, projectName);
 
         var indexer = new SemanticIndexer(
             provider.GetRequiredService<ISemanticDocumentReader>(),
@@ -120,7 +120,7 @@ try
             indexingOptions,
             provider.GetRequiredService<ILogger<SemanticIndexer>>());
 
-        var result = await indexer.RunAsync(cliOptions.InputFile!, cancellationSource.Token).ConfigureAwait(false);
+        var result = await indexer.RunAsync(cliOptions.InputFile, cancellationSource.Token);
 
         PrintSummary(result);
 
@@ -226,7 +226,7 @@ static void PrintProjects(IReadOnlyList<ProjectRecord> projects)
     Console.WriteLine($"{"Id",6}  {"Name",-40}  {"Created At"}");
     foreach (var project in projects)
     {
-        Console.WriteLine($"{project.Id,6}  {project.Name,-40}  {project.CreatedAt:u}");
+        Console.WriteLine($"{project.id,6}  {project.name,-40}  {project.createdAt:u}");
     }
 }
 

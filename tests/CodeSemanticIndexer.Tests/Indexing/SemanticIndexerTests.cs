@@ -1,4 +1,3 @@
-using CodeSemanticIndexer;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings;
 using CodeSemanticIndexer.Indexing;
@@ -95,7 +94,7 @@ public class SemanticIndexerTests
             .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExistingDocumentHash>
             {
-                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(existingHash, SourceHash: null),
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(existingHash, sourceHash: null),
             });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -114,7 +113,7 @@ public class SemanticIndexerTests
             .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExistingDocumentHash>
             {
-                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", SourceHash: null),
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", sourceHash: null),
             });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -133,7 +132,7 @@ public class SemanticIndexerTests
             .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExistingDocumentHash>
             {
-                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", SourceHash: "abc123"),
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash("stale-hash", sourceHash: "abc123"),
             });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -152,7 +151,7 @@ public class SemanticIndexerTests
             .GetExistingDocumentHashesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExistingDocumentHash>
             {
-                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(matchingTextHash, SourceHash: "old-source-hash"),
+                ["T:MyApp.Services.OrderService"] = new ExistingDocumentHash(matchingTextHash, sourceHash: "old-source-hash"),
             });
 
         var result = await CreateIndexer().RunAsync(file.Path);
@@ -185,13 +184,13 @@ public class SemanticIndexerTests
         await CreateIndexer().RunAsync(file.Path);
 
         captured.ShouldNotBeNull();
-        captured!.DocumentId.ShouldBe("T:MyApp.Services.OrderService");
-        captured.Kind.ShouldBe("type");
-        captured.ProjectId.ShouldBe(TestProjectId);
-        captured.TypeName.ShouldBe("MyApp.Services.OrderService");
-        captured.MetadataJson.ShouldNotContain("embeddingText");
-        captured.MetadataJson.ShouldContain("typeKind");
-        captured.EmbeddingTextHash.ShouldBe(EmbeddingTextHasher.Hash(captured.EmbeddingText));
+        captured!.documentId.ShouldBe("T:MyApp.Services.OrderService");
+        captured.kind.ShouldBe("type");
+        captured.projectId.ShouldBe(TestProjectId);
+        captured.typeName.ShouldBe("MyApp.Services.OrderService");
+        captured.metadataJson.ShouldNotContain("embeddingText");
+        captured.metadataJson.ShouldContain("typeKind");
+        captured.embeddingTextHash.ShouldBe(EmbeddingTextHasher.Hash(captured.embeddingText));
     }
 
     [Fact]
@@ -206,7 +205,7 @@ public class SemanticIndexerTests
 
         await CreateIndexer(options).RunAsync(file.Path);
 
-        captured!.MetadataJson.ShouldContain("embeddingText");
+        captured!.metadataJson.ShouldContain("embeddingText");
     }
 
     [Fact]
@@ -234,7 +233,7 @@ public class SemanticIndexerTests
 
         result.EmbeddingDimensions.ShouldBe(4);
         await _repository.Received(1).EnsureEmbeddingModelAsync(
-            Arg.Is<EmbeddingModelInfo>(m => m.Dimensions == 4 && m.Provider == "Fake" && m.Model == "fake-model"),
+            Arg.Is<EmbeddingModelInfo>(m => m.dimensions == 4 && m.provider == "Fake" && m.model == "fake-model"),
             Arg.Any<CancellationToken>());
     }
 
@@ -273,6 +272,7 @@ public class SemanticIndexerTests
     {
         using var file = new TempFile(string.Join('\n', [SampleDocuments.TypeDocument, SampleDocuments.MethodDocument]));
         var options = new IndexingOptions { BatchSize = 1, ContinueOnError = true };
+
         // Fails only the first embedding call (first batch of size 1), delegates to the real fake afterwards.
         var wrapper = new ThrowOnceThenDelegate(_generator);
 

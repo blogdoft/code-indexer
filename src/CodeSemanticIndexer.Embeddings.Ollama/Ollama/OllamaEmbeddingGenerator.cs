@@ -1,7 +1,7 @@
-using System.Net.Http.Json;
 using CodeSemanticIndexer.Configuration;
 using CodeSemanticIndexer.Embeddings.Http;
 using Microsoft.Extensions.Logging;
+using System.Net.Http.Json;
 
 namespace CodeSemanticIndexer.Embeddings.Ollama;
 
@@ -60,7 +60,7 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
             HttpResponseMessage response;
             try
             {
-                response = await _httpClient.PostAsJsonAsync("api/embed", request, cancellationToken).ConfigureAwait(false);
+                response = await _httpClient.PostAsJsonAsync("api/embed", request, cancellationToken);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -92,12 +92,12 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
             {
                 if (response.IsSuccessStatusCode)
                 {
-                    return await ParseResponseAsync(response, texts.Count, cancellationToken).ConfigureAwait(false);
+                    return await ParseResponseAsync(response, texts.Count, cancellationToken);
                 }
 
                 if (HttpRetryPolicy.IsTransientStatusCode(response.StatusCode))
                 {
-                    var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                    var body = await SafeReadBodyAsync(response, cancellationToken);
                     if (!await _retryPolicy.ShouldRetryAsync(attempt, $"HTTP {(int)response.StatusCode}: {body}", cancellationToken).ConfigureAwait(false))
                     {
                         throw new EmbeddingGenerationException(
@@ -110,7 +110,7 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
                 }
 
                 // Permanent failure (400/404/...): fail fast, never retried.
-                var errorMessage = await ExtractErrorMessageAsync(response, cancellationToken).ConfigureAwait(false);
+                var errorMessage = await ExtractErrorMessageAsync(response, cancellationToken);
                 throw new EmbeddingGenerationException(
                     $"Embedding provider '{Provider}' rejected the request with HTTP {(int)response.StatusCode}: {errorMessage}",
                     wasTransient: false);
@@ -124,7 +124,7 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
         OllamaEmbedResponse? parsed;
         try
         {
-            parsed = await response.Content.ReadFromJsonAsync<OllamaEmbedResponse>(cancellationToken).ConfigureAwait(false);
+            parsed = await response.Content.ReadFromJsonAsync<OllamaEmbedResponse>(cancellationToken);
         }
         catch (Exception ex)
         {
@@ -167,7 +167,7 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
 
     private static async Task<string> ExtractErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+        var body = await SafeReadBodyAsync(response, cancellationToken);
         try
         {
             var error = System.Text.Json.JsonSerializer.Deserialize<OllamaErrorResponse>(body);
@@ -188,7 +188,7 @@ public sealed class OllamaEmbeddingGenerator : IEmbeddingGenerator
     {
         try
         {
-            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync(cancellationToken);
         }
         catch (Exception ex)
         {

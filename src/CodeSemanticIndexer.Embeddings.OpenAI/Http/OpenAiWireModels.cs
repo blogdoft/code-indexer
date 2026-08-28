@@ -28,7 +28,7 @@ internal sealed class OpenAiEmbeddingDataItem
     public int Index { get; init; }
 
     [JsonPropertyName("embedding")]
-    public float[]? Embedding { get; init; }
+    public float[] ? Embedding { get; init; }
 }
 
 internal sealed class OpenAiErrorResponse
