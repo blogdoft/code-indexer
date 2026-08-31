@@ -282,6 +282,7 @@ static void PrintSummary(IndexingResult result)
     Console.WriteLine($"Documents read:        {result.DocumentsRead,10:N0}");
     Console.WriteLine($"Documents skipped:      {result.DocumentsSkippedEmpty,10:N0}");
     Console.WriteLine($"Documents unchanged:    {result.DocumentsUnchanged,10:N0}");
+    Console.WriteLine($"Documents duplicate:    {result.DocumentsDuplicate,10:N0}");
     Console.WriteLine($"Embeddings generated:   {result.EmbeddingsGenerated,10:N0}");
     Console.WriteLine($"Documents indexed:      {result.DocumentsIndexed,10:N0}");
     Console.WriteLine($"Failures:               {result.Failures,10:N0}");

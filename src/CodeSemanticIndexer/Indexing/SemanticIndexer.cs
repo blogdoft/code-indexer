@@ -108,7 +108,7 @@ public sealed class SemanticIndexer
         IndexingResult result,
         CancellationToken cancellationToken)
     {
-        var candidates = FilterEmptyEmbeddingText(batch, result);
+        var candidates = DeduplicateById(FilterEmptyEmbeddingText(batch, result), result);
         if (candidates.Count == 0)
         {
             return embeddingModelId;
@@ -191,6 +191,28 @@ public sealed class SemanticIndexer
         }
 
         return candidates;
+    }
+
+    /// <summary>
+    /// Keeps the last occurrence of each document Id within the batch, since a duplicate later in
+    /// the input represents the more current version of that document. Without this, two documents
+    /// sharing an Id in the same batch would crash the subsequent ToDictionary keyed by Id.
+    /// </summary>
+    private List<SemanticDocument> DeduplicateById(List<SemanticDocument> candidates, IndexingResult result)
+    {
+        var byId = new Dictionary<string, SemanticDocument>(candidates.Count);
+        foreach (var doc in candidates)
+        {
+            if (byId.ContainsKey(doc.Id))
+            {
+                result.DocumentsDuplicate++;
+                _logger.LogWarning("Duplicate document '{Id}' (line {Line}) found in the same batch; keeping the last occurrence.", doc.Id, doc.LineNumber);
+            }
+
+            byId[doc.Id] = doc;
+        }
+
+        return byId.Count == candidates.Count ? candidates : [.. byId.Values];
     }
 
     private async Task<List<SemanticDocument>> FilterUnchangedAsync(

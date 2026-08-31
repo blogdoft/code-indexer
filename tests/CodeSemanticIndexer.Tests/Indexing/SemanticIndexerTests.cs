@@ -291,6 +291,26 @@ public class SemanticIndexerTests
     }
 
     [Fact]
+    public async Task Should_KeepLastOccurrence_When_BatchContainsDuplicateDocumentId()
+    {
+        var first = """{"id":"T:X","kind":"type","project":"P","name":"X","fullName":"X","typeKind":"class","namespace":"NS","embeddingText":"first text"}""";
+        var second = """{"id":"T:X","kind":"type","project":"P","name":"X","fullName":"X","typeKind":"class","namespace":"NS","embeddingText":"second text"}""";
+        using var file = new TempFile(string.Join('\n', [first, second]));
+        CodeDocumentRecord? captured = null;
+        await _repository.UpsertBatchAsync(
+            Arg.Do<IReadOnlyCollection<CodeDocumentRecord>>(records => captured = records.Single()),
+            Arg.Any<CancellationToken>());
+
+        var result = await CreateIndexer().RunAsync(file.Path);
+
+        result.DocumentsRead.ShouldBe(2);
+        result.DocumentsDuplicate.ShouldBe(1);
+        result.EmbeddingsGenerated.ShouldBe(1);
+        captured.ShouldNotBeNull();
+        captured!.embeddingText.ShouldBe("second text");
+    }
+
+    [Fact]
     public async Task Should_ThrowOperationCanceledException_When_CancellationRequestedBeforeStart()
     {
         using var file = new TempFile(SampleDocuments.TypeDocument);

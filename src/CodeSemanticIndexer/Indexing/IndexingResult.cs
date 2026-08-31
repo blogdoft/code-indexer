@@ -9,6 +9,8 @@ public sealed class IndexingResult
 
     public long DocumentsUnchanged { get; internal set; }
 
+    public long DocumentsDuplicate { get; internal set; }
+
     public long EmbeddingsGenerated { get; internal set; }
 
     public long DocumentsIndexed { get; internal set; }
