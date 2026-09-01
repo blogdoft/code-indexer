@@ -1,0 +1,33 @@
+# Mirrors this repository to GitHub on every push (all branches and tags, deleting on the
+# GitHub side anything removed here). Requires a Forgejo repo secret configured in
+# Settings > Actions > Secrets:
+#   MIRROR_GITHUB_TOKEN - a GitHub Personal Access Token (classic, "repo" scope, or
+#   fine-grained with "Contents: read and write") for an account with push access to
+#   https://github.com/blogdoft/code-indexer. Mirrors code-rag-front's mirror-to-github.yml.
+
+name: Mirror to GitHub
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+
+jobs:
+  mirror:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all branches and tags
+        run: |
+          git fetch origin --prune '+refs/heads/*:refs/remotes/origin/*' --tags
+          git update-ref -d refs/remotes/origin/HEAD 2>/dev/null || true
+
+      - name: Push mirror to GitHub
+        run: |
+          git push --prune "https://x-access-token:${{ secrets.MIRROR_GITHUB_TOKEN }}@github.com/blogdoft/code-indexer.git" \
+            "+refs/remotes/origin/*:refs/heads/*" \
+            "+refs/tags/*:refs/tags/*"
