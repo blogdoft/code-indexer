@@ -72,6 +72,42 @@ public class CommandLineParserTests
         result.Error.ShouldNotBeNull();
     }
 
+    [Fact]
+    public void Should_ParseMigrateCommand_When_FirstArgumentIsMigrate()
+    {
+        var result = CommandLineParser.Parse(["migrate"]);
+
+        result.Error.ShouldBeNull();
+        result.Options.ShouldNotBeNull();
+        result.Options!.Command.ShouldBe(CliCommand.Migrate);
+        result.Options.InputFile.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Should_ParseMigrateCommand_When_CasingDiffers()
+    {
+        var result = CommandLineParser.Parse(["Migrate"]);
+
+        result.Options!.Command.ShouldBe(CliCommand.Migrate);
+    }
+
+    [Fact]
+    public void Should_ParseMigrateWithVerbose_When_VerboseFlagGiven()
+    {
+        var result = CommandLineParser.Parse(["migrate", "--verbose"]);
+
+        result.Options!.Command.ShouldBe(CliCommand.Migrate);
+        result.Options.Verbose.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Should_ReturnError_When_MigrateGivenAnUnknownOption()
+    {
+        var result = CommandLineParser.Parse(["migrate", "--project", "MyApp"]);
+
+        result.Error.ShouldNotBeNull();
+    }
+
     [Theory]
     [InlineData("--verbose")]
     [InlineData("-v")]

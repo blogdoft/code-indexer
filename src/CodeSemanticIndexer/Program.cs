@@ -86,6 +86,13 @@ try
     await using var provider = BuildServiceProvider(loggerFactory, embeddingOptions, indexingOptions, connectionString);
     var projectRepository = provider.GetRequiredService<IProjectRepository>();
 
+    if (cliOptions.Command == CliCommand.Migrate)
+    {
+        await projectRepository.EnsureSchemaAsync(cancellationSource.Token);
+        Console.WriteLine("Database schema is up to date.");
+        return ExitCode.Success;
+    }
+
     if (cliOptions.Command == CliCommand.ListProjects)
     {
         await projectRepository.EnsureSchemaAsync(cancellationSource.Token);

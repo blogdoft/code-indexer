@@ -109,6 +109,7 @@ shows the OpenAI provider shape - copy what you need, it is not loaded automatic
 ```text
 CodeSemanticIndexer <input.jsonl> [--project NAME] [--git-remote | --no-git-remote] [--verbose] [--environment NAME]
 CodeSemanticIndexer list-projects [--verbose] [--environment NAME]
+CodeSemanticIndexer migrate [--verbose] [--environment NAME]
 CodeSemanticIndexer --help
 ```
 
@@ -118,7 +119,12 @@ dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --project My
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --git-remote
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --verbose
 dotnet run --project src/CodeSemanticIndexer -- list-projects
+dotnet run --project src/CodeSemanticIndexer -- migrate
 ```
+
+`migrate` applies any pending schema migrations and exits - it does not read or index anything. Use
+it to prepare the database ahead of time (e.g. in a deploy step, with different DB permissions than
+the indexing run itself) instead of relying on the automatic migration-on-every-run behavior.
 
 #### Projects
 

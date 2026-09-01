@@ -8,4 +8,7 @@ public enum CliCommand
 
     /// <summary>List every project currently stored in the database.</summary>
     ListProjects,
+
+    /// <summary>Apply pending schema migrations and exit, without indexing anything.</summary>
+    Migrate,
 }
