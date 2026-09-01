@@ -11,15 +11,17 @@ public sealed class ProjectRepository : IProjectRepository
 {
     private const string EnsureProjectSql =
         """
-        INSERT INTO projects (name)
-        VALUES (@Name)
-        ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+        INSERT INTO projects (name, git_url, git_raw_url)
+        VALUES (@Name, @GitUrl, @GitRawUrl)
+        ON CONFLICT (name) DO UPDATE SET
+            git_url = COALESCE(EXCLUDED.git_url, projects.git_url),
+            git_raw_url = COALESCE(EXCLUDED.git_raw_url, projects.git_raw_url)
         RETURNING id;
         """;
 
     private const string ListProjectsSql =
         """
-        SELECT id, name, created_at
+        SELECT id, name, created_at, git_url, git_raw_url
         FROM projects
         ORDER BY name;
         """;
@@ -39,12 +41,12 @@ public sealed class ProjectRepository : IProjectRepository
         return Task.CompletedTask;
     }
 
-    public async Task<long> EnsureProjectAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<long> EnsureProjectAsync(string name, string? gitUrl = null, string? gitRawUrl = null, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
 
         return await ExecuteAsync(() => connection.QuerySingleAsync<long>(
-            new CommandDefinition(EnsureProjectSql, new { Name = name }, cancellationToken: cancellationToken)))
+            new CommandDefinition(EnsureProjectSql, new { Name = name, GitUrl = gitUrl, GitRawUrl = gitRawUrl }, cancellationToken: cancellationToken)))
             ;
     }
 
@@ -56,11 +58,11 @@ public sealed class ProjectRepository : IProjectRepository
         // directly into ProjectRecord: Npgsql returns "timestamptz" as DateTime (Kind=Utc), which
         // does not match ProjectRecord's DateTimeOffset constructor parameter for Dapper's
         // reader-type-based record materialization.
-        var rows = await ExecuteAsync(() => connection.QueryAsync<(long Id, string Name, DateTime CreatedAt)>(
+        var rows = await ExecuteAsync(() => connection.QueryAsync<(long Id, string Name, DateTime CreatedAt, string? GitUrl, string? GitRawUrl)>(
             new CommandDefinition(ListProjectsSql, cancellationToken: cancellationToken)))
             ;
 
-        return rows.Select(row => new ProjectRecord(row.Id, row.Name, new DateTimeOffset(row.CreatedAt, TimeSpan.Zero))).ToList();
+        return rows.Select(row => new ProjectRecord(row.Id, row.Name, new DateTimeOffset(row.CreatedAt, TimeSpan.Zero), row.GitUrl, row.GitRawUrl)).ToList();
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)

@@ -107,7 +107,7 @@ shows the OpenAI provider shape - copy what you need, it is not loaded automatic
 ### CLI
 
 ```text
-CodeSemanticIndexer <input.jsonl> [--project NAME] [--verbose] [--environment NAME]
+CodeSemanticIndexer <input.jsonl> [--project NAME] [--git-remote | --no-git-remote] [--verbose] [--environment NAME]
 CodeSemanticIndexer list-projects [--verbose] [--environment NAME]
 CodeSemanticIndexer --help
 ```
@@ -115,6 +115,7 @@ CodeSemanticIndexer --help
 ```bash
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --project MyApp
+dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --git-remote
 dotnet run --project src/CodeSemanticIndexer -- ./semantic-ir.jsonl --verbose
 dotnet run --project src/CodeSemanticIndexer -- list-projects
 ```
@@ -133,6 +134,28 @@ Every document indexed in one run belongs to exactly one project. Resolution ord
 The resolved name is upserted into the `projects` table (see [PostgreSQL / pgvector](#postgresql--pgvector)),
 and every `code_documents` row from that run references it via `project_id`. `CodeSemanticIndexer
 list-projects` lists every project currently stored.
+
+#### Linking a project to its git repository
+
+`projects.git_url`/`projects.git_raw_url` optionally store a branch-scoped base URL - a web UI
+"blob" URL and a raw-content URL, respectively - meant to be concatenated with a
+`code_documents.source_file` path by a downstream consumer to link straight to the source. This CLI
+only populates them; it never does that concatenation itself.
+
+When the input file lives inside a git repository with an `origin` remote and a resolvable current
+branch:
+
+1. `--git-remote` registers it without asking; `--no-git-remote` never registers it, also without
+   asking. Passing both is an error.
+2. Otherwise, when running interactively, you are asked to confirm; for a host this CLI doesn't
+   recognize (anything but `github.com`/`gitlab.com`) you are also asked to pick a URL shape -
+   GitHub-, GitLab-, or Forgejo/Gitea-style.
+3. Otherwise (running non-interactively, e.g. CI) nothing is registered - unlike project name
+   detection, this is opt-in only, since it writes a public-looking URL into the database.
+
+An unresolvable step (no remote, detached HEAD, unrecognized host left unanswered) is never an
+error - it's only ever a skip, and re-running `EnsureProjectAsync` without new URLs never clears
+ones already stored.
 
 ## Running with OpenAI
 

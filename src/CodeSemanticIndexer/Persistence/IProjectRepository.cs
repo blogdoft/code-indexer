@@ -11,9 +11,11 @@ public interface IProjectRepository
 
     /// <summary>
     /// Idempotently registers (or fetches) the project with the given name, returning its
-    /// database-generated numeric id.
+    /// database-generated numeric id. <paramref name="gitUrl"/> and <paramref name="gitRawUrl"/> are
+    /// optional base URLs (see <see cref="ProjectRecord"/>); when omitted on a project that already
+    /// has values stored, the existing values are kept rather than cleared.
     /// </summary>
-    Task<long> EnsureProjectAsync(string name, CancellationToken cancellationToken = default);
+    Task<long> EnsureProjectAsync(string name, string? gitUrl = null, string? gitRawUrl = null, CancellationToken cancellationToken = default);
 
     /// <summary>Lists every project currently stored, ordered by name.</summary>
     Task<IReadOnlyList<ProjectRecord>> ListProjectsAsync(CancellationToken cancellationToken = default);

@@ -107,9 +107,10 @@ try
         await projectRepository.EnsureSchemaAsync(cancellationSource.Token);
 
         var projectName = ResolveProjectName(cliOptions.ProjectName, cliOptions.InputFile);
-        var projectId = await projectRepository.EnsureProjectAsync(projectName, cancellationSource.Token);
+        var (gitUrl, gitRawUrl) = ResolveGitUrls(cliOptions, cliOptions.InputFile);
+        var projectId = await projectRepository.EnsureProjectAsync(projectName, gitUrl, gitRawUrl, cancellationToken: cancellationSource.Token);
 
-        PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString, projectName);
+        PrintRunHeader(cliOptions.InputFile, embeddingOptions, connectionString, projectName, gitUrl, gitRawUrl);
 
         var indexer = new SemanticIndexer(
             provider.GetRequiredService<ISemanticDocumentReader>(),
@@ -215,6 +216,79 @@ static string ResolveProjectName(string? providedName, string inputFile)
     return ProjectNameResolver.Resolve(typed, inputFile);
 }
 
+/// <summary>
+/// Resolves the git_url/git_raw_url to register with the project, if any: <c>--no-git-remote</c>
+/// always skips; otherwise a git repository must be detected with both a remote and a branch, and
+/// its host's URL shape either recognized (GitHub/GitLab) or picked by the user. Unless
+/// <c>--git-remote</c> forced the decision, the user must also consent - via an interactive prompt
+/// when one is possible, or not at all in a non-interactive session (input redirected/piped, e.g.
+/// CI), matching <see cref="ResolveProjectName"/>'s interactivity guard. Never throws - an
+/// unresolvable step is only ever a silent (or single info-line) no-op.
+/// </summary>
+static (string? GitUrl, string? GitRawUrl) ResolveGitUrls(CommandLineOptions cliOptions, string inputFile)
+{
+    if (cliOptions.UseGitRemote == false)
+    {
+        return (null, null);
+    }
+
+    if (GitRepositoryDetector.Detect(inputFile) is not { remoteUrl: { } remoteUrl, branch: { } branch })
+    {
+        return (null, null);
+    }
+
+    if (GitRemoteUrlParser.Parse(remoteUrl) is not { } remote)
+    {
+        return (null, null);
+    }
+
+    if (cliOptions.UseGitRemote is null)
+    {
+        if (Console.IsInputRedirected)
+        {
+            return (null, null);
+        }
+
+        Console.WriteLine($"Git repository detected: {remote.host}/{remote.ownerPath}/{remote.repositoryName} (branch: {branch})");
+        Console.Write("Register this repository's URL with the project? [y/N]: ");
+        if (!IsYesAnswer(Console.ReadLine()))
+        {
+            return (null, null);
+        }
+    }
+
+    var flavor = GitHostUrlBuilder.InferFlavor(remote.host);
+    if (flavor is null)
+    {
+        if (Console.IsInputRedirected)
+        {
+            Console.WriteLine($"Could not detect the git host type for '{remote.host}'; skipping git URL registration.");
+            return (null, null);
+        }
+
+        Console.WriteLine($"Could not detect the git host type for '{remote.host}'.");
+        Console.Write("Select a URL format - [1] GitHub-style  [2] GitLab-style  [3] Forgejo/Gitea-style, Enter to skip: ");
+        flavor = Console.ReadLine()?.Trim() switch
+        {
+            "1" => GitHostFlavor.GitHub,
+            "2" => GitHostFlavor.GitLab,
+            "3" => GitHostFlavor.ForgejoOrGitea,
+            _ => null,
+        };
+
+        if (flavor is null)
+        {
+            return (null, null);
+        }
+    }
+
+    var (gitUrl, gitRawUrl) = GitHostUrlBuilder.BuildUrls(remote, branch, flavor.Value);
+    return (gitUrl, gitRawUrl);
+}
+
+static bool IsYesAnswer(string? answer) =>
+    answer is not null && (answer.Trim().Equals("y", StringComparison.OrdinalIgnoreCase) || answer.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase));
+
 static void PrintProjects(IReadOnlyList<ProjectRecord> projects)
 {
     if (projects.Count == 0)
@@ -223,10 +297,11 @@ static void PrintProjects(IReadOnlyList<ProjectRecord> projects)
         return;
     }
 
-    Console.WriteLine($"{"Id",6}  {"Name",-40}  {"Created At"}");
+    Console.WriteLine($"{"Id",6}  {"Name",-40}  {"Created At",-22}  {"Git URL",-50}  {"Git Raw URL"}");
     foreach (var project in projects)
     {
-        Console.WriteLine($"{project.id,6}  {project.name,-40}  {project.createdAt:u}");
+        Console.WriteLine(
+            $"{project.id,6}  {project.name,-40}  {project.createdAt,-22:u}  {project.gitUrl ?? "-",-50}  {project.gitRawUrl ?? "-"}");
     }
 }
 
@@ -242,7 +317,8 @@ static void WarnOnUnexpectedExtension(string path, ILogger logger)
     }
 }
 
-static void PrintRunHeader(string inputFile, EmbeddingOptions embeddingOptions, string connectionString, string projectName)
+static void PrintRunHeader(
+    string inputFile, EmbeddingOptions embeddingOptions, string connectionString, string projectName, string? gitUrl, string? gitRawUrl)
 {
     Console.WriteLine("Input:");
     Console.WriteLine(Path.GetFullPath(inputFile));
@@ -250,6 +326,21 @@ static void PrintRunHeader(string inputFile, EmbeddingOptions embeddingOptions, 
     Console.WriteLine("Project:");
     Console.WriteLine(projectName);
     Console.WriteLine();
+
+    if (gitUrl is not null)
+    {
+        Console.WriteLine("Git URL:");
+        Console.WriteLine(gitUrl);
+        Console.WriteLine();
+    }
+
+    if (gitRawUrl is not null)
+    {
+        Console.WriteLine("Git raw URL:");
+        Console.WriteLine(gitRawUrl);
+        Console.WriteLine();
+    }
+
     Console.WriteLine("Embedding provider:");
     Console.WriteLine(embeddingOptions.Provider);
     Console.WriteLine();

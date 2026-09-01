@@ -88,4 +88,28 @@ public sealed class ProjectRepositoryTests : IAsyncLifetime
 
         projects.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Should_StoreGitUrls_When_ProjectIsCreatedWithThem()
+    {
+        await _repository.EnsureProjectAsync("MyApp", "https://github.com/acme/my-app/blob/main", "https://raw.githubusercontent.com/acme/my-app/main");
+
+        var project = (await _repository.ListProjectsAsync()).Single();
+
+        project.gitUrl.ShouldBe("https://github.com/acme/my-app/blob/main");
+        project.gitRawUrl.ShouldBe("https://raw.githubusercontent.com/acme/my-app/main");
+    }
+
+    [Fact]
+    public async Task Should_KeepExistingGitUrls_When_EnsureProjectIsCalledAgainWithoutThem()
+    {
+        await _repository.EnsureProjectAsync("MyApp", "https://github.com/acme/my-app/blob/main", "https://raw.githubusercontent.com/acme/my-app/main");
+
+        await _repository.EnsureProjectAsync("MyApp");
+
+        var project = (await _repository.ListProjectsAsync()).Single();
+
+        project.gitUrl.ShouldBe("https://github.com/acme/my-app/blob/main");
+        project.gitRawUrl.ShouldBe("https://raw.githubusercontent.com/acme/my-app/main");
+    }
 }

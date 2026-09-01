@@ -16,6 +16,14 @@ public sealed class CommandLineOptions
     /// </summary>
     public string? ProjectName { get; init; }
 
+    /// <summary>
+    /// <c>--git-remote</c>/<c>--no-git-remote</c>. <see langword="null"/> means unset: when running
+    /// interactively and a git repository is detected, the user is prompted; non-interactively, the
+    /// project's git_url/git_raw_url are left untouched. <see langword="true"/>/<see langword="false"/>
+    /// force that decision and skip the prompt. Only meaningful for <see cref="CliCommand.Index"/>.
+    /// </summary>
+    public bool? UseGitRemote { get; init; }
+
     public bool Verbose { get; init; }
 
     public string? EnvironmentName { get; init; }

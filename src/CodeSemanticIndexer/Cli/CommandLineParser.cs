@@ -26,6 +26,10 @@ public static class CommandLineParser
                                    prompted for one; leaving the prompt blank (or running
                                    non-interactively) detects it from the git repository name (or
                                    folder name) of the input file. Ignored by list-projects.
+          --git-remote             Register the input file's git repository URL with the project
+                                   without prompting. Ignored by list-projects.
+          --no-git-remote          Never register a git repository URL, without prompting. Ignored
+                                   by list-projects.
           --verbose, -v            Enable verbose (debug) logging.
           --environment, -e NAME  .NET environment name used to load appsettings.{NAME}.json.
           --help, -h               Show this help text.
@@ -33,6 +37,7 @@ public static class CommandLineParser
         Examples:
           CodeSemanticIndexer ./semantic-ir.jsonl
           CodeSemanticIndexer ./semantic-ir.jsonl --project MyApp
+          CodeSemanticIndexer ./semantic-ir.jsonl --git-remote
           CodeSemanticIndexer ./semantic-ir.jsonl --verbose
           CodeSemanticIndexer list-projects
           CodeSemanticIndexer --help
@@ -98,6 +103,7 @@ public static class CommandLineParser
         var verbose = false;
         string? environment = null;
         string? project = null;
+        bool? useGitRemote = null;
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -135,6 +141,24 @@ public static class CommandLineParser
                     project = args[++i];
                     break;
 
+                case "--git-remote":
+                    if (useGitRemote == false)
+                    {
+                        return CommandLineParseResult.Failure("'--git-remote' and '--no-git-remote' cannot both be given.");
+                    }
+
+                    useGitRemote = true;
+                    break;
+
+                case "--no-git-remote":
+                    if (useGitRemote == true)
+                    {
+                        return CommandLineParseResult.Failure("'--git-remote' and '--no-git-remote' cannot both be given.");
+                    }
+
+                    useGitRemote = false;
+                    break;
+
                 default:
                     if (arg.StartsWith('-'))
                     {
@@ -162,6 +186,7 @@ public static class CommandLineParser
             Command = CliCommand.Index,
             InputFile = inputFile,
             ProjectName = project,
+            UseGitRemote = useGitRemote,
             Verbose = verbose,
             EnvironmentName = environment,
         });

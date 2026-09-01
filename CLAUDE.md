@@ -87,8 +87,12 @@ requires touching the resolver.
 
 Inside the main `CodeSemanticIndexer` project, responsibilities are kept deliberately separate:
 
-- `Cli/` - argument/command parsing (`list-projects` vs. indexing) and project name resolution
-  (`ProjectNameResolver`: `--project` flag, interactive prompt, or git/folder-name detection).
+- `Cli/` - argument/command parsing (`list-projects` vs. indexing), project name resolution
+  (`ProjectNameResolver`: `--project` flag, interactive prompt, or git/folder-name detection), and
+  linking a project to its git repository (`GitRepositoryDetector`/`GitRemoteUrlParser`/
+  `GitHostUrlBuilder`: reads the `origin` remote + current branch off disk, then - via
+  `--git-remote`/`--no-git-remote` or an interactive prompt - resolves `projects.git_url`/
+  `git_raw_url` for GitHub, GitLab, or Forgejo/Gitea).
 - `Input/` - JSONL streaming + the `SemanticDocument` envelope. Tolerant of schema evolution: only
   `id`/`kind` are hard-required, everything else rides along in `RawDocument` rather than being hand-modeled.
 - `Indexing/` - `SemanticIndexer` is pure orchestration (batches, skip-empty/skip-unchanged/dedup-by-id
