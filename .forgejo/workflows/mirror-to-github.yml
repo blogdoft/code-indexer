@@ -1,6 +1,7 @@
-# Mirrors this repository to GitHub on every push (all branches and tags, deleting on the
-# GitHub side anything removed here). Requires a Forgejo repo secret configured in
-# Settings > Actions > Secrets:
+# Mirrors this repository to GitHub once a day (all branches and tags, deleting on the
+# GitHub side anything removed here). Runs daily at 20:00 America/Sao_Paulo time (23:00
+# UTC - Brazil has had no DST since 2019) via a cron schedule instead of on every push.
+# Requires a Forgejo repo secret configured in Settings > Actions > Secrets:
 #   MIRROR_GITHUB_TOKEN - a GitHub Personal Access Token (classic, "repo" scope, or
 #   fine-grained with "Contents: read and write") for an account with push access to
 #   https://github.com/blogdoft/code-indexer. Mirrors code-rag-front's mirror-to-github.yml.
@@ -8,9 +9,8 @@
 name: Mirror to GitHub
 
 on:
-  push:
-    branches: ["**"]
-    tags: ["**"]
+  schedule:
+    - cron: "0 23 * * *"
 
 jobs:
   mirror:
